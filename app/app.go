@@ -114,13 +114,20 @@ func (a *App) logf(format string, args ...any) {
 // Run polls until stop is closed, calling publish with every frame.
 func (a *App) Run(stop <-chan struct{}, publish func(Frame)) {
 	go a.Data.Refresh()
-	a.cfgMu.Lock()
-	poll := time.Duration(a.Cfg.PollMs) * time.Millisecond
-	a.cfgMu.Unlock()
+	pollEvery := func() time.Duration {
+		a.cfgMu.Lock()
+		defer a.cfgMu.Unlock()
+		return time.Duration(a.Cfg.PollMs) * time.Millisecond
+	}
+	poll := pollEvery()
 	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
 		publish(a.safeStep())
+		if p := pollEvery(); p != poll {
+			poll = p
+			t.Reset(poll)
+		}
 		select {
 		case <-stop:
 			a.Hist.Save()
@@ -204,8 +211,7 @@ func (a *App) Step() Frame {
 	if ch != nil && cfg.MetaSource != "off" && augmentMode(cfg.Augments, g.GameData.GameMode, g.GameData.MapNumber) {
 		res.Augments = a.augmentOffer(meta.MergeAugments(a.Meta.Augments(ch.Key, ch.ID, a.Data.Version()), a.Meta.AugmentNames()))
 	}
-	key := fmt.Sprintf("%s|%d", res.ChampID, start.Unix()/30)
-	a.Hist.Observe(key, historyKey(res.ChampID, mode), res.Completed)
+	a.Hist.Observe(historyKey(res.ChampID, mode), start, res.Completed)
 	if time.Since(a.lastSave) > 30*time.Second {
 		a.Hist.Save()
 		a.lastSave = time.Now()

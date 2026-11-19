@@ -50,11 +50,12 @@ type Provider struct {
 	agent   string
 	version string
 
-	mu       sync.Mutex
-	mem      map[string]*cached
-	inflight bool
-	retryAt  map[string]time.Time
-	tool     *toolSpec
+	mu        sync.Mutex
+	mem       map[string]*cached
+	inflight  bool
+	pruneOnce sync.Once
+	retryAt   map[string]time.Time
+	tool      *toolSpec
 
 	augMem  map[string]*augCache
 	augBusy bool
@@ -118,6 +119,21 @@ func (p *Provider) saveDisk(r Request, c *cached) {
 	if b, err := json.Marshal(c); err == nil {
 		_ = os.WriteFile(path+".tmp", b, 0o644)
 		_ = os.Rename(path+".tmp", path)
+	}
+	p.pruneOnce.Do(func() { pruneVersions(filepath.Join(p.dir, "opgg"), r.Version) })
+}
+
+// pruneVersions removes cache folders of patches other than keep, so cached
+// builds don't pile up patch after patch.
+func pruneVersions(dir, keep string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil || keep == "" {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() && e.Name() != keep {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
 	}
 }
 

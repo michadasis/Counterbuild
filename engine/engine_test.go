@@ -610,3 +610,14 @@ func TestMetaItemsComeFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestSpectatingShowsNothing(t *testing.T) {
+	c := testCatalog(t)
+	g := mkGame(pl{champ: "Jinx", team: "ORDER", level: 5}, 0, 5, pl{champ: "Zed", team: "CHAOS", level: 5})
+	g.ActivePlayer.RiotID = "" // the API has no active player while spectating
+	g.ActivePlayer.SummonerName = ""
+	r := c.Recommend(g, Options{})
+	if r.Supported || r.Note != "" {
+		t.Fatalf("expected no panel while spectating, got %+v", r)
+	}
+}

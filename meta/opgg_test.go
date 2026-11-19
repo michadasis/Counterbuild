@@ -292,3 +292,18 @@ func TestFailureIsQuietAndRetriedLater(t *testing.T) {
 		t.Fatal("failure should not write a cache file")
 	}
 }
+
+func TestOldPatchCachesArePruned(t *testing.T) {
+	dir := t.TempDir()
+	for _, v := range []string{"16.20.1", "16.21.1"} {
+		os.MkdirAll(filepath.Join(dir, "opgg", v), 0o755)
+		os.WriteFile(filepath.Join(dir, "opgg", v, "Ahri_mid_ranked.json"), []byte("{}"), 0o644)
+	}
+	pruneVersions(filepath.Join(dir, "opgg"), "16.21.1")
+	if _, err := os.Stat(filepath.Join(dir, "opgg", "16.20.1")); err == nil {
+		t.Fatal("old patch cache kept")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "opgg", "16.21.1", "Ahri_mid_ranked.json")); err != nil {
+		t.Fatal("current patch cache removed")
+	}
+}

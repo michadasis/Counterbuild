@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // History remembers which completed items you build on each champion, so the
@@ -14,8 +15,9 @@ type History struct {
 	path     string
 	Champs   map[string]map[int]int `json:"champs"`
 	LastGame struct {
-		Key  string `json:"key"`
-		Seen []int  `json:"seen"`
+		Champ string `json:"champ"`
+		Start int64  `json:"start"` // unix seconds
+		Seen  []int  `json:"seen"`
 	} `json:"lastGame"`
 	dirty bool
 }
@@ -31,13 +33,30 @@ func LoadHistory(path string) *History {
 	return h
 }
 
-// Observe records newly completed items for this game. gameKey identifies the match.
-func (h *History) Observe(gameKey, champ string, completed []int) {
+// sameGameSlack is how far the computed start of one game may move between
+// polls. The start is the wall clock minus the game clock, so it shifts a
+// little with request latency and lag; two games on the same champion can't
+// start this close together.
+const sameGameSlack = 2 * time.Minute
+
+// Observe records newly completed items for a game on champ that started at
+// start. Items already seen in that game are not counted again, also after a
+// restart of the app mid-game.
+func (h *History) Observe(champ string, start time.Time, completed []int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.LastGame.Key != gameKey {
-		h.LastGame.Key = gameKey
+	d := start.Unix() - h.LastGame.Start
+	if d < 0 {
+		d = -d
+	}
+	if h.LastGame.Champ != champ || time.Duration(d)*time.Second > sameGameSlack {
+		h.LastGame.Champ = champ
 		h.LastGame.Seen = nil
+		h.dirty = true
+	}
+	// Follow small drift so a long game doesn't slowly slide out of the slack.
+	if h.LastGame.Start != start.Unix() {
+		h.LastGame.Start = start.Unix()
 		h.dirty = true
 	}
 	seen := map[int]bool{}

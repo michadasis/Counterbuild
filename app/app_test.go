@@ -112,10 +112,11 @@ func TestConfigBadJSONIsKept(t *testing.T) {
 
 func TestHistoryAffinity(t *testing.T) {
 	h := LoadHistory(filepath.Join(t.TempDir(), "h.json"))
+	base := time.Date(2026, 11, 1, 20, 0, 0, 0, time.UTC)
 	for g := 0; g < 3; g++ {
-		key := "Jinx|" + string(rune('a'+g))
-		h.Observe(key, "Jinx", []int{3031})
-		h.Observe(key, "Jinx", []int{3031, 3036}) // same game: 3031 not double counted
+		start := base.Add(time.Duration(g) * 40 * time.Minute)
+		h.Observe("Jinx", start, []int{3031})
+		h.Observe("Jinx", start, []int{3031, 3036}) // same game: 3031 not double counted
 	}
 	a := h.Affinity("Jinx")
 	if a[3031] != 0.5 || a[3036] != 0.5 {
@@ -145,7 +146,7 @@ func TestHistoryKey(t *testing.T) {
 		}
 	}
 	h := LoadHistory(filepath.Join(t.TempDir(), "history.json"))
-	h.Observe("g1", historyKey("Soraka", "aram"), []int{3083})
+	h.Observe(historyKey("Soraka", "aram"), time.Now(), []int{3083})
 	if len(h.Affinity(historyKey("Soraka", "ranked"))) != 0 {
 		t.Fatalf("an ARAM build must not count on the Rift")
 	}
@@ -159,5 +160,32 @@ func TestScanInterval(t *testing.T) {
 	a.offerAt = time.Now()
 	if a.scanInterval() != scanOffer {
 		t.Fatalf("while cards are showing, read every %v", scanOffer)
+	}
+}
+
+// The computed game start jitters by a few hundred milliseconds between polls
+// and drifts with lag. That must not look like a new game, or every completed
+// item would be counted again.
+func TestHistorySameGameDespiteJitter(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "h.json")
+	h := LoadHistory(p)
+	start := time.Date(2026, 11, 1, 20, 0, 29, 900e6, time.UTC) // right at a 30 s boundary
+	for i := 0; i < 200; i++ {
+		jitter := time.Duration(i%7-3) * 150 * time.Millisecond
+		drift := time.Duration(i) * 200 * time.Millisecond // 40 s of lag over the game
+		h.Observe("Jinx", start.Add(jitter+drift), []int{3031, 3036})
+	}
+	h.Save()
+	// The app restarting mid-game must not count the items again either.
+	h = LoadHistory(p)
+	h.Observe("Jinx", start.Add(41*time.Second), []int{3031, 3036, 3072})
+	a := h.Affinity("Jinx")
+	if a[3031] != 0.25 || a[3036] != 0.25 || a[3072] != 0.25 {
+		t.Fatalf("items counted more than once in one game: %v", h.Champs["Jinx"])
+	}
+	// A later game on the same champion counts again.
+	h.Observe("Jinx", start.Add(35*time.Minute), []int{3031})
+	if h.Champs["Jinx"][3031] != 2 {
+		t.Fatalf("next game not counted: %v", h.Champs["Jinx"])
 	}
 }

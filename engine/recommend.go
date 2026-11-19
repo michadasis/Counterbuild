@@ -658,7 +658,7 @@ func (c *Catalog) Recommend(g *LiveGame, opt Options) *Result {
 	}
 	self := g.Self()
 	if self == nil {
-		res.Note = "Waiting for player data"
+		// Spectating or watching a replay: there is no build of ours to advise on.
 		return res
 	}
 	mapID := g.GameData.MapNumber
