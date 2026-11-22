@@ -180,8 +180,12 @@ static RES: LazyLock<Res> = LazyLock::new(|| {
         giant: r(r"deal up to (\d+)% bonus damage against champions based on their bonus health"),
         low_hp_amp: r(r"dealing (\d+)% increased damage"),
         stack_amp: r(r"damage by (\d+)% for \d+ seconds\. \(stacks (\d+) times\)"),
-        armor_stk: r(r"reduces the target's armor by ([\d.]+)% for \d+ seconds\. \(stacks (\d+) times\)"),
-        mr_stk: r(r"reduces their magic resist by ([\d.]+)% for \d+ seconds\. \(stacks (\d+) times\)"),
+        armor_stk: r(
+            r"reduces the target's armor by ([\d.]+)% for \d+ seconds\. \(stacks (\d+) times\)",
+        ),
+        mr_stk: r(
+            r"reduces their magic resist by ([\d.]+)% for \d+ seconds\. \(stacks (\d+) times\)",
+        ),
         magic_amp: r(r"take (\d+)% more magic damage"),
         crit_perm: r(r"critical strike chance permanently up to (\d+)%"),
         ult_ah: r(r"gain (\d+) ultimate ability haste"),
@@ -199,7 +203,9 @@ fn pf(s: &str) -> f64 {
 }
 
 fn num(re: &Regex, s: &str, group: usize) -> f64 {
-    re.captures(s).and_then(|m| m.get(group)).map_or(0.0, |m| pf(m.as_str()))
+    re.captures(s)
+        .and_then(|m| m.get(group))
+        .map_or(0.0, |m| pf(m.as_str()))
 }
 
 fn pair(re: &Regex, s: &str) -> Option<(f64, f64)> {
@@ -208,7 +214,10 @@ fn pair(re: &Regex, s: &str) -> Option<(f64, f64)> {
 
 fn parse_extras(t: &str) -> Extras {
     let r = &*RES;
-    let mut e = Extras { ap_amp: num(&r.ap_amp, t, 1) / 100.0, ..Default::default() };
+    let mut e = Extras {
+        ap_amp: num(&r.ap_amp, t, 1) / 100.0,
+        ..Default::default()
+    };
     let v = num(&r.amp_up_to, t, 1);
     if v > 0.0 {
         (e.dmg_amp, e.dmg_amp_k) = (v / 100.0, 0.7);
@@ -271,9 +280,14 @@ pub struct Catalog {
 impl Catalog {
     /// Parses Data Dragon item.json and champion.json bytes.
     pub fn load(item_json: &[u8], champ_json: &[u8]) -> std::result::Result<Catalog, String> {
-        let itf: DdItemFile = serde_json::from_slice(item_json).map_err(|e| format!("item.json: {e}"))?;
-        let chf: DdChampFile = serde_json::from_slice(champ_json).map_err(|e| format!("champion.json: {e}"))?;
-        let mut c = Catalog { version: itf.version, ..Default::default() };
+        let itf: DdItemFile =
+            serde_json::from_slice(item_json).map_err(|e| format!("item.json: {e}"))?;
+        let chf: DdChampFile =
+            serde_json::from_slice(champ_json).map_err(|e| format!("champion.json: {e}"))?;
+        let mut c = Catalog {
+            version: itf.version,
+            ..Default::default()
+        };
         for (k, d) in itf.data {
             if let Ok(id) = k.parse::<i32>() {
                 c.items.insert(id, parse_item(id, d));
@@ -309,7 +323,9 @@ impl Catalog {
         if let Some(ch) = self.champions.get(id_or_name) {
             return Some(ch);
         }
-        self.by_lower.get(&id_or_name.to_lowercase()).and_then(|id| self.champions.get(id))
+        self.by_lower
+            .get(&id_or_name.to_lowercase())
+            .and_then(|id| self.champions.get(id))
     }
 
     /// The item or None.
@@ -328,7 +344,9 @@ impl Catalog {
 
     /// Whether id is somewhere in it's recipe.
     pub(crate) fn builds_from(&self, it: &Item, id: i32) -> bool {
-        it.from.iter().any(|&f| f == id || self.item(f).is_some_and(|sub| self.builds_from(sub, id)))
+        it.from
+            .iter()
+            .any(|&f| f == id || self.item(f).is_some_and(|sub| self.builds_from(sub, id)))
     }
 
     /// The gold still needed to build item id given an inventory multiset
@@ -386,7 +404,11 @@ fn parse_item(id: i32, d: DdItem) -> Item {
         from: d.from.iter().filter_map(|f| f.parse().ok()).collect(),
         into: d.into.iter().filter_map(|f| f.parse().ok()).collect(),
         tags: d.tags.into_iter().collect(),
-        maps: d.maps.iter().filter_map(|(m, &ok)| m.parse().ok().map(|n| (n, ok))).collect(),
+        maps: d
+            .maps
+            .iter()
+            .filter_map(|(m, &ok)| m.parse().ok().map(|n| (n, ok)))
+            .collect(),
         ..Default::default()
     };
     it.boots = it.tags.contains("Boots");
@@ -396,7 +418,9 @@ fn parse_item(id: i32, d: DdItem) -> Item {
     let desc = d.description.as_str();
     if let Some(m) = r.stats_block.captures(desc) {
         for sm in r.stat_line.captures_iter(&m[1]) {
-            let Ok(v) = sm[1].parse::<f64>() else { continue };
+            let Ok(v) = sm[1].parse::<f64>() else {
+                continue;
+            };
             let pct = &sm[2] == "%";
             let name = sm[3].trim().to_lowercase();
             if let Some(st) = stat_from_name(&name, pct) {
@@ -411,7 +435,10 @@ fn parse_item(id: i32, d: DdItem) -> Item {
             it.passives.push(p);
         }
     }
-    let text = r.tag.replace_all(&desc.replace("<br>", " "), " ").into_owned();
+    let text = r
+        .tag
+        .replace_all(&desc.replace("<br>", " "), " ")
+        .into_owned();
     let text = r.spaces.replace_all(&text, " ").to_lowercase();
     // Collapse " ." left behind by removed markup so phrase patterns match.
     it.text = text.replace(" .", ".");
@@ -432,7 +459,9 @@ fn find_transforms(items: &BTreeMap<i32, Item>) -> HashMap<i32, i32> {
             }
             // Data Dragon repeats items for other modes under long ids
             // (323003 is Arena's Archangel's Staff); prefer the standard one.
-            if a.text.contains(&format!("into {}", b.name.to_lowercase())) && out.get(&b.id).is_none_or(|&prev| a.id < prev) {
+            if a.text.contains(&format!("into {}", b.name.to_lowercase()))
+                && out.get(&b.id).is_none_or(|&prev| a.id < prev)
+            {
                 out.insert(b.id, a.id);
             }
         }

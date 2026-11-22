@@ -10,7 +10,11 @@ pub struct Rgba {
 
 impl Rgba {
     pub fn new(w: u32, h: u32) -> Rgba {
-        Rgba { w, h, pix: vec![0; w as usize * h as usize * 4] }
+        Rgba {
+            w,
+            h,
+            pix: vec![0; w as usize * h as usize * 4],
+        }
     }
 
     /// Decodes a PNG file into premultiplied RGBA.
@@ -102,8 +106,10 @@ fn weights(src: u32, dst: u32) -> Vec<Vec<(usize, f64)>> {
             let center = (d as f64 + 0.5) * scale - 0.5;
             let lo = (center - half).ceil().max(0.0) as i64;
             let hi = ((center + half).floor() as i64).min(src as i64 - 1);
-            let mut ws: Vec<(usize, f64)> =
-                (lo..=hi).map(|i| (i as usize, catmull_rom((i as f64 - center) / wide))).filter(|w| w.1 != 0.0).collect();
+            let mut ws: Vec<(usize, f64)> = (lo..=hi)
+                .map(|i| (i as usize, catmull_rom((i as f64 - center) / wide)))
+                .filter(|w| w.1 != 0.0)
+                .collect();
             let total: f64 = ws.iter().map(|w| w.1).sum();
             if total != 0.0 {
                 for w in &mut ws {

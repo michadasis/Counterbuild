@@ -79,7 +79,12 @@ impl Data {
     }
 
     fn get(&self, url: &str) -> Result<Vec<u8>, String> {
-        crate::net::get(&self.http, url, &format!("Counterbuild/{}", crate::VERSION), 32 << 20)
+        crate::net::get(
+            &self.http,
+            url,
+            &format!("Counterbuild/{}", crate::VERSION),
+            32 << 20,
+        )
     }
 
     fn cached_versions(&self) -> Vec<String> {
@@ -87,7 +92,9 @@ impl Data {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && e.path().join("item.json").exists())
+            .filter(|e| {
+                e.file_type().is_ok_and(|t| t.is_dir()) && e.path().join("item.json").exists()
+            })
             .filter_map(|e| e.file_name().into_string().ok())
             .collect();
         vs.sort_by(|a, b| {
@@ -107,7 +114,9 @@ impl Data {
     pub fn refresh(&self) {
         {
             let mut st = self.state();
-            let recent = st.last_check.is_some_and(|t| t.elapsed() < Duration::from_secs(3 * 3600));
+            let recent = st
+                .last_check
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(3 * 3600));
             if st.loading || (st.cat.is_some() && recent) {
                 return;
             }
@@ -186,9 +195,10 @@ impl Data {
             return Ok(());
         }
         for v in cached.iter().rev() {
-            let (Ok(items), Ok(champs)) =
-                (std::fs::read(self.dir.join(v).join("item.json")), std::fs::read(self.dir.join(v).join("champion.json")))
-            else {
+            let (Ok(items), Ok(champs)) = (
+                std::fs::read(self.dir.join(v).join("item.json")),
+                std::fs::read(self.dir.join(v).join("champion.json")),
+            ) else {
                 continue;
             };
             if let Ok(cat) = Catalog::load(&items, &champs) {
@@ -218,7 +228,10 @@ impl Data {
             if let Some(img) = st.icons.get(&key) {
                 return Some(img.clone());
             }
-            let failed = st.failed.get(&key).is_some_and(|t| t.elapsed() < Duration::from_secs(120));
+            let failed = st
+                .failed
+                .get(&key)
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(120));
             if st.pending.contains(&key) || st.version.is_empty() || failed {
                 return None;
             }
@@ -231,7 +244,12 @@ impl Data {
     }
 
     fn load_icon(&self, ver: &str, kind: &str, name: &str, key: &str) {
-        let p = self.dir.join(ver).join("img").join(kind).join(format!("{name}.png"));
+        let p = self
+            .dir
+            .join(ver)
+            .join("img")
+            .join(kind)
+            .join(format!("{name}.png"));
         let b = std::fs::read(&p).or_else(|_| {
             let b = self.get(&format!("{}/cdn/{ver}/img/{kind}/{name}.png", self.base))?;
             if let Some(d) = p.parent() {

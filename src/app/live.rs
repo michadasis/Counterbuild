@@ -19,12 +19,20 @@ impl Live {
             .timeout_connect(Some(Duration::from_millis(700)))
             .timeout_global(Some(Duration::from_millis(2500)))
             // Local game server, self-signed.
-            .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).disable_verification(true).build())
+            .tls_config(
+                TlsConfig::builder()
+                    .provider(TlsProvider::NativeTls)
+                    .disable_verification(true)
+                    .build(),
+            )
             .max_idle_connections(2)
             .max_idle_age(Duration::from_secs(30))
             .build()
             .into();
-        Live { url: url.into(), http }
+        Live {
+            url: url.into(),
+            http,
+        }
     }
 
     /// The raw allgamedata JSON, or an error when no game is running.

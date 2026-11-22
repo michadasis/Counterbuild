@@ -118,7 +118,12 @@ pub fn merge_augments(stats: &[Augment], names: &BTreeMap<i32, String>) -> Vec<A
     }
     for (&id, n) in names {
         if !seen.contains(&id) {
-            out.push(Augment { id, name: n.clone(), top: !stats.is_empty() && !ranked, ..Default::default() });
+            out.push(Augment {
+                id,
+                name: n.clone(),
+                top: !stats.is_empty() && !ranked,
+                ..Default::default()
+            });
         }
     }
     out
@@ -191,7 +196,12 @@ pub(crate) fn parse_augment_result(raw: &Value) -> Result<Vec<Augment>, String> 
 
 fn parse_augment_json(v: &Value) -> Vec<Augment> {
     let mut out = Vec::new();
-    for a in v.pointer("/data/augments").and_then(Value::as_array).into_iter().flatten() {
+    for a in v
+        .pointer("/data/augments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let num = |k: &str| a.get(k).and_then(to_float).unwrap_or(0.0);
         let id = num("id") as i32;
         if id <= 0 {
@@ -199,7 +209,11 @@ fn parse_augment_json(v: &Value) -> Vec<Augment> {
         }
         out.push(Augment {
             id,
-            name: a.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            name: a
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             tier: num("tier") as i32,
             score: num("performance"),
             pop: num("popular"),
@@ -210,7 +224,9 @@ fn parse_augment_json(v: &Value) -> Vec<Augment> {
 }
 
 fn parse_augment_text(text: &str) -> Vec<Augment> {
-    let mut order: Vec<String> = ["id", "name", "tier", "performance", "popular"].map(String::from).to_vec();
+    let mut order: Vec<String> = ["id", "name", "tier", "performance", "popular"]
+        .map(String::from)
+        .to_vec();
     if let Some(i) = text.find("class Augment:") {
         let line = &text[i + "class Augment:".len()..];
         let line = line.split('\n').next().unwrap_or("");
@@ -223,7 +239,9 @@ fn parse_augment_text(text: &str) -> Vec<Augment> {
     let mut rest = text;
     while let Some(i) = rest.find("Augment(") {
         rest = &rest[i + "Augment(".len()..];
-        let Some((args, n)) = split_args(rest) else { continue };
+        let Some((args, n)) = split_args(rest) else {
+            continue;
+        };
         rest = &rest[n..];
         let mut a = Augment::default();
         for (k, name) in order.iter().enumerate() {
@@ -270,7 +288,9 @@ fn split_args(s: &str) -> Option<(Vec<Option<String>>, usize)> {
                 return None;
             }
             let q = &s[i..=j];
-            out.push(Some(unquote(q).unwrap_or_else(|| q[1..q.len() - 1].to_string())));
+            out.push(Some(
+                unquote(q).unwrap_or_else(|| q[1..q.len() - 1].to_string()),
+            ));
             i = j + 1;
         } else {
             let mut j = i;
@@ -278,7 +298,11 @@ fn split_args(s: &str) -> Option<(Vec<Option<String>>, usize)> {
                 j += 1;
             }
             let v = s[i..j].trim();
-            out.push(if v == "null" || v == "None" || v.is_empty() { None } else { Some(v.to_string()) });
+            out.push(if v == "null" || v == "None" || v.is_empty() {
+                None
+            } else {
+                Some(v.to_string())
+            });
             i = j;
         }
         while i < b.len() && b[i] == b' ' {
@@ -338,18 +362,23 @@ impl Provider {
     }
 
     fn fetch_names(&self) {
-        let res = crate::net::get(&self.http, &self.names_url, &self.agent, LIMIT).and_then(|b| parse_augment_names(&b));
+        let res = crate::net::get(&self.http, &self.names_url, &self.agent, LIMIT)
+            .and_then(|b| parse_augment_names(&b));
         let mut st = self.state();
         st.names_busy = false;
         match res {
             Err(e) => {
-                st.retry_at.insert("names".into(), Instant::now() + RETRY_AFTER);
+                st.retry_at
+                    .insert("names".into(), Instant::now() + RETRY_AFTER);
                 drop(st);
                 self.log(&format!("augment names: {e}"));
             }
             Ok(names) => {
                 let n = names.len();
-                let c = NamesCache { names, fetched: SystemTime::now() };
+                let c = NamesCache {
+                    names,
+                    fetched: SystemTime::now(),
+                };
                 let _ = std::fs::create_dir_all(&self.dir);
                 save_json(&self.names_path(), &c);
                 st.names = Some(c);
@@ -361,7 +390,9 @@ impl Provider {
     }
 
     fn augment_page(&self, champ_id: &str) -> Result<Vec<Augment>, String> {
-        let url = self.augment_page_url.replace("{}", &champ_id.to_lowercase());
+        let url = self
+            .augment_page_url
+            .replace("{}", &champ_id.to_lowercase());
         let b = crate::net::get(&self.http, &url, &self.agent, LIMIT)?;
         let augs = parse_augment_page(&b);
         if augs.len() < 30 {
@@ -371,13 +402,21 @@ impl Provider {
     }
 
     fn aug_path(&self, version: &str, champ_key: i32) -> PathBuf {
-        self.dir.join("opgg").join(version).join(format!("augment_tiers_{champ_key}.json"))
+        self.dir
+            .join("opgg")
+            .join(version)
+            .join(format!("augment_tiers_{champ_key}.json"))
     }
 
     /// The cached augment stats for a champion (by its numeric Data Dragon
     /// key and its id), or None until they have loaded. Like lookup it never
     /// blocks: a missing or day-old cache is refreshed in the background.
-    pub fn augments(self: &Arc<Self>, champ_key: i32, champ_id: &str, version: &str) -> Option<Vec<Augment>> {
+    pub fn augments(
+        self: &Arc<Self>,
+        champ_key: i32,
+        champ_id: &str,
+        version: &str,
+    ) -> Option<Vec<Augment>> {
         if champ_key <= 0 || champ_id.is_empty() || version.is_empty() {
             return None;
         }
@@ -399,7 +438,9 @@ impl Provider {
         drop(st);
         if start {
             let (p, id, v) = (self.clone(), champ_id.to_string(), version.to_string());
-            spawn_logged(self.logf.clone(), "OP.GG augments", move || p.fetch_augments(champ_key, &id, &v, &k));
+            spawn_logged(self.logf.clone(), "OP.GG augments", move || {
+                p.fetch_augments(champ_key, &id, &v, &k)
+            });
         }
         c.map(|c| c.augs)
     }
@@ -409,10 +450,15 @@ impl Provider {
         let res = self.augment_page(champ_id).or_else(|e| {
             // The page has every tier in OP.GG's order; the data feed is the
             // fallback, without the S, A and B augments.
-            self.log(&format!("OP.GG augments: {champ_id}: {e}; using the data feed"));
+            self.log(&format!(
+                "OP.GG augments: {champ_id}: {e}; using the data feed"
+            ));
             source = "data feed";
             match self.query_augments(champ_key) {
-                Ok(a) if a.is_empty() => Err("no augments in the response (saved to meta/opgg_augments_last_response.txt)".into()),
+                Ok(a) if a.is_empty() => Err(
+                    "no augments in the response (saved to meta/opgg_augments_last_response.txt)"
+                        .into(),
+                ),
                 r => r,
             }
         });
@@ -426,11 +472,16 @@ impl Provider {
             }
             Ok(augs) => {
                 let n = augs.len();
-                let c = AugCache { augs, fetched: SystemTime::now() };
+                let c = AugCache {
+                    augs,
+                    fetched: SystemTime::now(),
+                };
                 save_json(&self.aug_path(version, champ_key), &c);
                 st.aug_mem.insert(k.into(), c);
                 drop(st);
-                self.log(&format!("OP.GG augments: {champ_id}: {n} augments from the {source}"));
+                self.log(&format!(
+                    "OP.GG augments: {champ_id}: {n} augments from the {source}"
+                ));
                 self.ready();
             }
         }
@@ -441,7 +492,10 @@ impl Provider {
         let res = opened.and_then(|_| {
             let args = json!({"champion_id": champ_key, "lang": "en_US",
                 "desired_output_fields": ["data.augments[].{id,name,tier,performance,popular}"]});
-            let raw = c.call("tools/call", Some(json!({"name": AUG_TOOL, "arguments": args})))?;
+            let raw = c.call(
+                "tools/call",
+                Some(json!({"name": AUG_TOOL, "arguments": args})),
+            )?;
             self.save_raw("opgg_augments_last_response.txt", AUG_TOOL, &args, &raw);
             parse_augment_result(&raw)
         });

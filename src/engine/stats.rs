@@ -108,7 +108,10 @@ pub(crate) fn stat_from_name(name: &str, pct: bool) -> Option<Stat> {
 
 /// Whether a stat is valued with resistance math rather than a flat weight.
 pub(crate) fn is_pen(s: Stat) -> bool {
-    matches!(s, ST_LETHALITY | ST_ARMOR_PEN | ST_MAGIC_PEN | ST_MAGIC_PEN_PCT)
+    matches!(
+        s,
+        ST_LETHALITY | ST_ARMOR_PEN | ST_MAGIC_PEN | ST_MAGIC_PEN_PCT
+    )
 }
 
 /// League's per-level stat growth formula.

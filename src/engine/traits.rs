@@ -211,7 +211,11 @@ static TRAIT_TABLE: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::ne
 });
 
 pub(crate) fn tag_defaults(tags: &[String]) -> Trait {
-    let mut t = Trait { heal: 0.1, shield: 0.05, ..Default::default() };
+    let mut t = Trait {
+        heal: 0.1,
+        shield: 0.05,
+        ..Default::default()
+    };
     let (cc, burst, auto, tank) = match tags.first().map(String::as_str).unwrap_or("") {
         "Tank" => (0.7, 0.2, 0.25, 0.9),
         "Support" => (0.6, 0.15, 0.1, 0.3),
@@ -229,11 +233,17 @@ pub(crate) fn trait_for(d: &DdChamp) -> Trait {
     let mut t = tag_defaults(&d.tags);
     // Physical share fallback from Data Dragon's attack/magic ratings.
     let (a, m) = (d.info.attack, d.info.magic);
-    t.phys = if a + m > 0.0 { a * a / (a * a + m * m) } else { 0.5 };
+    t.phys = if a + m > 0.0 {
+        a * a / (a * a + m * m)
+    } else {
+        0.5
+    };
     if matches!(d.tags.first().map(String::as_str), Some("Mage" | "Support")) && t.phys > 0.4 {
         t.phys = 0.3;
     }
-    let Some(spec) = TRAIT_TABLE.get(d.id.as_str()) else { return t };
+    let Some(spec) = TRAIT_TABLE.get(d.id.as_str()) else {
+        return t;
+    };
     for f in spec.split_whitespace() {
         let k = f.as_bytes()[0];
         match k {
@@ -241,7 +251,9 @@ pub(crate) fn trait_for(d: &DdChamp) -> Trait {
             b'E' => t.enchanter = true,
             b'K' | b'O' | b'X' | b'L' => t.style = k,
             _ => {
-                let Ok(v) = f[1..].parse::<f64>() else { continue };
+                let Ok(v) = f[1..].parse::<f64>() else {
+                    continue;
+                };
                 match k {
                     b'p' => t.phys = v,
                     b'h' => t.heal = v,

@@ -94,11 +94,24 @@ impl Renderer {
         };
         let regular = tr(&["segoeui.ttf", "SegoeUI.ttf", "arial.ttf", "DejaVuSans.ttf"])
             .unwrap_or_else(|| load_font(GO_REGULAR.to_vec()).unwrap());
-        let semi = tr(&["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"]);
-        let bold = tr(&["segoeuib.ttf", "seguisb.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"]);
+        let semi = tr(&[
+            "seguisb.ttf",
+            "segoeuib.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ]);
+        let bold = tr(&[
+            "segoeuib.ttf",
+            "seguisb.ttf",
+            "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+        ]);
         let semi = semi.unwrap_or_else(|| load_font(GO_BOLD.to_vec()).unwrap());
         let bold = bold.unwrap_or_else(|| semi.clone());
-        Renderer { fonts: [regular, semi, bold], icons: HashMap::new() }
+        Renderer {
+            fonts: [regular, semi, bold],
+            icons: HashMap::new(),
+        }
     }
 
     /// src scaled to w x h, reusing earlier results: scaling the icons with a
@@ -117,9 +130,18 @@ impl Renderer {
 
     fn canvas(&mut self, h: f64, st: &Style) -> Canvas<'_> {
         let s = if st.scale <= 0.0 { 1.0 } else { st.scale };
-        let op = if st.opacity <= 0.0 || st.opacity > 1.0 { 1.0 } else { st.opacity };
+        let op = if st.opacity <= 0.0 || st.opacity > 1.0 {
+            1.0
+        } else {
+            st.opacity
+        };
         let img = Rgba::new((PANEL_W * s).ceil() as u32, (h * s).ceil() as u32);
-        Canvas { img, s, opacity: op, r: self }
+        Canvas {
+            img,
+            s,
+            opacity: op,
+            r: self,
+        }
     }
 
     /// A small one-line panel (loading, errors).
@@ -163,23 +185,58 @@ impl Renderer {
         c.text("COUNTERBUILD", PAD, y + 10.0, W_BOLD, 10.0, C_GOLD, 1.4);
         let gs = format!("{} g", gold(res.gold));
         let gw = c.measure(&gs, W_SEMI, 12.0);
-        c.text(&gs, PANEL_W - PAD - gw, y + 11.0, W_SEMI, 12.0, C_LIGHT, 0.0);
+        c.text(
+            &gs,
+            PANEL_W - PAD - gw,
+            y + 11.0,
+            W_SEMI,
+            12.0,
+            C_LIGHT,
+            0.0,
+        );
         c.fill_circle(PANEL_W - PAD - gw - 8.0, y + 7.0, 4.0, C_GOLD);
         y += 16.0;
-        let sub = format!("{}  ·  {}  ·  Lv {}", res.champion, res.archetype, res.level);
+        let sub = format!(
+            "{}  ·  {}  ·  Lv {}",
+            res.champion, res.archetype, res.level
+        );
         let sub = c.fit(&sub, W_REGULAR, 12.0, inner);
         c.text(&sub, PAD, y + 12.0, W_REGULAR, 12.0, C_MUTED, 0.0);
         y += 18.0;
 
         // Enemy damage split.
         let ad = (res.enemy_phys * 100.0).round() as i64;
-        c.text(&format!("AD {ad}%"), PAD, y + 9.0, W_SEMI, 10.0, C_PHYS, 0.0);
+        c.text(
+            &format!("AD {ad}%"),
+            PAD,
+            y + 9.0,
+            W_SEMI,
+            10.0,
+            C_PHYS,
+            0.0,
+        );
         let ap_s = format!("AP {}%", 100 - ad);
         let apw = c.measure(&ap_s, W_SEMI, 10.0);
-        c.text(&ap_s, PANEL_W - PAD - apw, y + 9.0, W_SEMI, 10.0, C_MAGIC, 0.0);
+        c.text(
+            &ap_s,
+            PANEL_W - PAD - apw,
+            y + 9.0,
+            W_SEMI,
+            10.0,
+            C_MAGIC,
+            0.0,
+        );
         let lbl = "ENEMY DAMAGE";
         let lw = c.measure(lbl, W_BOLD, 9.0);
-        c.text(lbl, PAD + inner / 2.0 - lw / 2.0 - 3.0, y + 9.0, W_BOLD, 9.0, C_DIM, 0.6);
+        c.text(
+            lbl,
+            PAD + inner / 2.0 - lw / 2.0 - 3.0,
+            y + 9.0,
+            W_BOLD,
+            9.0,
+            C_DIM,
+            0.6,
+        );
         let by = y + 14.0;
         c.fill_rrect(PAD, by, inner, 5.0, 2.5, C_MAGIC);
         if res.enemy_phys > 0.01 {
@@ -191,20 +248,44 @@ impl Renderer {
         let n = res.enemies.len();
         if n > 0 {
             let sz = 30.0;
-            let gap = if n == 1 { 0.0 } else { (inner - n as f64 * sz) / (n as f64 - 1.0).max(1.0) };
+            let gap = if n == 1 {
+                0.0
+            } else {
+                (inner - n as f64 * sz) / (n as f64 - 1.0).max(1.0)
+            };
             for (i, e) in res.enemies.iter().enumerate() {
                 let x = PAD + i as f64 * (sz + gap);
-                let (bc, bw) = if e.fed { (C_GOLD, 2.0) } else { (mix(C_PHYS, C_MAGIC, 1.0 - e.phys), 1.5) };
+                let (bc, bw) = if e.fed {
+                    (C_GOLD, 2.0)
+                } else {
+                    (mix(C_PHYS, C_MAGIC, 1.0 - e.phys), 1.5)
+                };
                 let img = ic.and_then(|ic| ic.champion(&e.champ_id));
                 c.icon(img.as_ref(), x, y, sz, bc, bw, &e.name);
                 if e.fed {
                     c.fill_circle(x + sz - 2.0, y + 2.0, 4.5, C_GOLD);
-                    c.text("!", x + sz - 3.6, y + 5.6, W_BOLD, 8.0, Nrgba(20, 16, 8, 255), 0.0);
+                    c.text(
+                        "!",
+                        x + sz - 3.6,
+                        y + 5.6,
+                        W_BOLD,
+                        8.0,
+                        Nrgba(20, 16, 8, 255),
+                        0.0,
+                    );
                 }
                 let kda = format!("{}/{}/{}", e.k, e.d, e.a);
                 let kw = c.measure(&kda, W_REGULAR, 10.0);
                 let kc = if e.fed { C_GOLD } else { C_MUTED };
-                c.text(&kda, x + sz / 2.0 - kw / 2.0, y + sz + 12.0, W_REGULAR, 10.0, kc, 0.0);
+                c.text(
+                    &kda,
+                    x + sz / 2.0 - kw / 2.0,
+                    y + sz + 12.0,
+                    W_REGULAR,
+                    10.0,
+                    kc,
+                    0.0,
+                );
             }
         }
         y += 50.0;
@@ -227,10 +308,26 @@ impl Renderer {
                     "Reroll" => C_WARN,
                     _ => C_MUTED,
                 };
-                c.text(&a.verdict.to_uppercase(), PAD, y + 13.0, W_BOLD, 9.5, vc, 0.8);
+                c.text(
+                    &a.verdict.to_uppercase(),
+                    PAD,
+                    y + 13.0,
+                    W_BOLD,
+                    9.5,
+                    vc,
+                    0.8,
+                );
                 let score = augment_tier(a);
                 let sw = c.measure(&score, W_SEMI, 11.0);
-                c.text(&score, PANEL_W - PAD - sw, y + 13.0, W_SEMI, 11.0, C_MUTED, 0.0);
+                c.text(
+                    &score,
+                    PANEL_W - PAD - sw,
+                    y + 13.0,
+                    W_SEMI,
+                    11.0,
+                    C_MUTED,
+                    0.0,
+                );
                 let tx = PAD + 54.0;
                 let name = c.fit(&a.name, W_SEMI, 12.5, PANEL_W - PAD - sw - 8.0 - tx);
                 c.text(&name, tx, y + 13.0, W_SEMI, 12.5, C_LIGHT, 0.0);
@@ -246,7 +343,15 @@ impl Renderer {
         if !res.meta_source.is_empty() {
             let src = format!("with {} stats", res.meta_source);
             let sw = c.measure(&src, W_REGULAR, 9.5);
-            c.text(&src, PANEL_W - PAD - sw, y + 9.0, W_REGULAR, 9.5, C_DIM, 0.0);
+            c.text(
+                &src,
+                PANEL_W - PAD - sw,
+                y + 9.0,
+                W_REGULAR,
+                9.5,
+                C_DIM,
+                0.0,
+            );
         }
         y += 16.0;
 
@@ -261,11 +366,28 @@ impl Renderer {
             let tx = PAD + 38.0 + 10.0;
             let cost = format!("{} g", gold(p.remaining));
             let cw = c.measure(&cost, W_SEMI, 12.0);
-            let cost_col = if p.remaining <= res.gold { C_TEAL } else { C_GOLD };
-            c.text(&cost, PANEL_W - PAD - cw, y + 15.0, W_SEMI, 12.0, cost_col, 0.0);
+            let cost_col = if p.remaining <= res.gold {
+                C_TEAL
+            } else {
+                C_GOLD
+            };
+            c.text(
+                &cost,
+                PANEL_W - PAD - cw,
+                y + 15.0,
+                W_SEMI,
+                12.0,
+                cost_col,
+                0.0,
+            );
             let name = c.fit(&p.name, W_SEMI, 13.5, PANEL_W - PAD - cw - 8.0 - tx);
             c.text(&name, tx, y + 15.0, W_SEMI, 13.5, C_LIGHT, 0.0);
-            let why = c.fit(&p.reasons.join("  ·  "), W_REGULAR, 11.0, PANEL_W - PAD - tx);
+            let why = c.fit(
+                &p.reasons.join("  ·  "),
+                W_REGULAR,
+                11.0,
+                PANEL_W - PAD - tx,
+            );
             c.text(&why, tx, y + 33.0, W_REGULAR, 11.0, C_MUTED, 0.0);
             y += row_h + 4.0;
         }
@@ -276,7 +398,15 @@ impl Renderer {
             let tx = PAD + 26.0 + 10.0;
             let cost = format!("{} g", gold(b.remaining));
             let cw = c.measure(&cost, W_SEMI, 11.0);
-            c.text(&cost, PANEL_W - PAD - cw, y + 11.0, W_SEMI, 11.0, C_GOLD, 0.0);
+            c.text(
+                &cost,
+                PANEL_W - PAD - cw,
+                y + 11.0,
+                W_SEMI,
+                11.0,
+                C_GOLD,
+                0.0,
+            );
             let lw = c.text("Boots  ", tx, y + 11.0, W_BOLD, 11.0, C_DIM, 0.0);
             let name = c.fit(&b.name, W_SEMI, 12.0, PANEL_W - PAD - cw - 8.0 - tx - lw);
             c.text(&name, tx + lw, y + 11.0, W_SEMI, 12.0, C_LIGHT, 0.0);
@@ -288,14 +418,24 @@ impl Renderer {
         }
 
         if let Some(a) = &res.buy_now {
-            let (mut title, acc) = if a.short > 0 || !a.note.is_empty() { ("NEXT COMPONENT", C_GOLD) } else { ("BUY NOW", C_TEAL) };
+            let (mut title, acc) = if a.short > 0 || !a.note.is_empty() {
+                ("NEXT COMPONENT", C_GOLD)
+            } else {
+                ("BUY NOW", C_TEAL)
+            };
             if a.complete {
                 title = "COMPLETE NOW";
             }
             c.advice_box(a, acc, title, ic, &mut y);
         }
         if let Some(a) = &res.counter {
-            c.advice_box(a, C_WARN, &format!("{} NOW", a.label.to_uppercase()), ic, &mut y);
+            c.advice_box(
+                a,
+                C_WARN,
+                &format!("{} NOW", a.label.to_uppercase()),
+                ic,
+                &mut y,
+            );
         }
         c.img
     }
@@ -303,7 +443,12 @@ impl Renderer {
     /// The tray and window icon at the given pixel size.
     pub fn app_icon(&mut self, px: u32) -> Rgba {
         let s = px as f64 / 32.0;
-        let mut c = Canvas { img: Rgba::new(px, px), s, opacity: 1.0, r: self };
+        let mut c = Canvas {
+            img: Rgba::new(px, px),
+            s,
+            opacity: 1.0,
+            r: self,
+        };
         c.fill_rrect(1.0, 1.0, 30.0, 30.0, 7.0, Nrgba(4, 12, 22, 255));
         c.stroke_rrect(1.0, 1.0, 30.0, 30.0, 7.0, 2.0, C_GOLD);
         // Stylized up-arrow: "build up / counter".
@@ -328,7 +473,11 @@ fn augment_tier(a: &AugmentCard) -> String {
     if a.top {
         return "S to B tier".into();
     }
-    let t = if a.tier < 3 { ["S", "A", "B"][a.tier.max(0) as usize] } else { "below B" };
+    let t = if a.tier < 3 {
+        ["S", "A", "B"][a.tier.max(0) as usize]
+    } else {
+        "below B"
+    };
     if a.rank > 0 {
         format!("{t} · #{}", a.rank)
     } else {
@@ -341,7 +490,7 @@ pub fn gold(n: i32) -> String {
     let s = n.unsigned_abs().to_string();
     let mut b = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             b.push(',');
         }
         b.push(ch);
@@ -408,7 +557,12 @@ impl Canvas<'_> {
 
     fn rows_cols(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> (i64, i64, i64, i64) {
         let (w, h) = (self.img.w as i64, self.img.h as i64);
-        ((y0.floor() as i64).max(0), (y1.ceil() as i64).min(h), (x0.floor() as i64).max(0), (x1.ceil() as i64).min(w))
+        (
+            (y0.floor() as i64).max(0),
+            (y1.ceil() as i64).min(h),
+            (x0.floor() as i64).max(0),
+            (x1.ceil() as i64).min(w),
+        )
     }
 
     /// Fills a rounded rectangle given in unscaled units. Interior pixels take
@@ -437,13 +591,19 @@ impl Canvas<'_> {
                     p[3] = (255.0 * sa + p[3] as f64 * inv + 0.5) as u8;
                     continue;
                 }
-                self.blend(px, py, n, clamp01(0.5 - rrect_sdf(fx, fy, x0, y0, x1, y1, rr)));
+                self.blend(
+                    px,
+                    py,
+                    n,
+                    clamp01(0.5 - rrect_sdf(fx, fy, x0, y0, x1, y1, rr)),
+                );
             }
         }
     }
 
     /// Draws a rounded rectangle outline of width bw (unscaled), visiting only
     /// the pixels in the border band.
+    #[allow(clippy::too_many_arguments)]
     fn stroke_rrect(&mut self, x: f64, y: f64, w: f64, h: f64, rad: f64, bw: f64, n: Nrgba) {
         let n = self.col(n);
         let s = self.s;
@@ -493,7 +653,9 @@ impl Canvas<'_> {
     }
 
     fn glyph(&mut self, f: &FontVec, scale: PxScale, ch: char, x: f64, y: f64, n: Nrgba) {
-        let g: Glyph = f.glyph_id(ch).with_scale_and_position(scale, point(x as f32, y as f32));
+        let g: Glyph = f
+            .glyph_id(ch)
+            .with_scale_and_position(scale, point(x as f32, y as f32));
         let Some(og) = f.outline_glyph(g) else { return };
         let b = og.px_bounds();
         let (bx, by) = (b.min.x as i64, b.min.y as i64);
@@ -502,7 +664,17 @@ impl Canvas<'_> {
 
     /// Draws s with its baseline at (x, y) in unscaled units; returns the
     /// advance (unscaled).
-    fn text(&mut self, s: &str, x: f64, y: f64, w: usize, size: f64, n: Nrgba, tracking: f64) -> f64 {
+    #[allow(clippy::too_many_arguments)]
+    fn text(
+        &mut self,
+        s: &str,
+        x: f64,
+        y: f64,
+        w: usize,
+        size: f64,
+        n: Nrgba,
+        tracking: f64,
+    ) -> f64 {
         let (f, scale, per_unit) = self.face(w, size * self.s);
         let n = self.col(n);
         let by = (y * self.s).round();
@@ -526,7 +698,10 @@ impl Canvas<'_> {
 
     fn measure(&self, s: &str, w: usize, size: f64) -> f64 {
         let (f, _, per_unit) = self.face(w, size * self.s);
-        s.chars().map(|ch| Self::advance(&f, per_unit, ch)).sum::<f64>() / self.s
+        s.chars()
+            .map(|ch| Self::advance(&f, per_unit, ch))
+            .sum::<f64>()
+            / self.s
     }
 
     /// s shortened with an ellipsis so it fits max_w (unscaled).
@@ -547,7 +722,17 @@ impl Canvas<'_> {
     }
 
     /// Draws src scaled into a square at (x,y) size sz, with a border.
-    fn icon(&mut self, src: Option<&Arc<Rgba>>, x: f64, y: f64, sz: f64, border: Nrgba, bw: f64, label: &str) {
+    #[allow(clippy::too_many_arguments)]
+    fn icon(
+        &mut self,
+        src: Option<&Arc<Rgba>>,
+        x: f64,
+        y: f64,
+        sz: f64,
+        border: Nrgba,
+        bw: f64,
+        label: &str,
+    ) {
         self.fill_rrect(x, y, sz, sz, 3.0, C_SLOT);
         if let Some(src) = src {
             let (dx0, dy0, dx1, dy1) = (self.px(x), self.px(y), self.px(x + sz), self.px(y + sz));
@@ -558,7 +743,17 @@ impl Canvas<'_> {
             for py in 0..h as i64 {
                 for px in 0..w as i64 {
                     let (ax, ay) = (dx0 + px, dy0 + py);
-                    let cov = clamp01(0.5 - rrect_sdf(ax as f64 + 0.5, ay as f64 + 0.5, x0, y0, x1, y1, 3.0 * self.s));
+                    let cov = clamp01(
+                        0.5 - rrect_sdf(
+                            ax as f64 + 0.5,
+                            ay as f64 + 0.5,
+                            x0,
+                            y0,
+                            x1,
+                            y1,
+                            3.0 * self.s,
+                        ),
+                    );
                     let i = ((py as u32 * w + px as u32) * 4) as usize;
                     let o = &sc.pix[i..i + 4];
                     if o[3] == 0 {
@@ -578,21 +773,59 @@ impl Canvas<'_> {
         } else if !label.is_empty() {
             let t: String = label.chars().take(2).collect::<String>().to_uppercase();
             let tw = self.measure(&t, W_BOLD, sz * 0.36);
-            self.text(&t, x + (sz - tw) / 2.0, y + sz * 0.62, W_BOLD, sz * 0.36, C_MUTED, 0.0);
+            self.text(
+                &t,
+                x + (sz - tw) / 2.0,
+                y + sz * 0.62,
+                W_BOLD,
+                sz * 0.36,
+                C_MUTED,
+                0.0,
+            );
         }
         if bw > 0.0 {
             self.stroke_rrect(x, y, sz, sz, 3.0, bw, border);
         }
     }
 
-    fn advice_box(&mut self, a: &BuyAdvice, accent: Nrgba, title: &str, ic: Option<&dyn Icons>, y: &mut f64) {
+    fn advice_box(
+        &mut self,
+        a: &BuyAdvice,
+        accent: Nrgba,
+        title: &str,
+        ic: Option<&dyn Icons>,
+        y: &mut f64,
+    ) {
         const PAD: f64 = 12.0;
         let inner = PANEL_W - 2.0 * PAD;
         let yy = *y;
-        self.fill_rrect(PAD - 2.0, yy, inner + 4.0, 40.0, 6.0, Nrgba(accent.0, accent.1, accent.2, 26));
-        self.stroke_rrect(PAD - 2.0, yy, inner + 4.0, 40.0, 6.0, 1.0, Nrgba(accent.0, accent.1, accent.2, 110));
+        self.fill_rrect(
+            PAD - 2.0,
+            yy,
+            inner + 4.0,
+            40.0,
+            6.0,
+            Nrgba(accent.0, accent.1, accent.2, 26),
+        );
+        self.stroke_rrect(
+            PAD - 2.0,
+            yy,
+            inner + 4.0,
+            40.0,
+            6.0,
+            1.0,
+            Nrgba(accent.0, accent.1, accent.2, 110),
+        );
         let img = ic.and_then(|ic| ic.item(a.id));
-        self.icon(img.as_ref(), PAD + 5.0, yy + 7.0, 26.0, accent, 1.0, &a.name);
+        self.icon(
+            img.as_ref(),
+            PAD + 5.0,
+            yy + 7.0,
+            26.0,
+            accent,
+            1.0,
+            &a.name,
+        );
         let tx = PAD + 5.0 + 26.0 + 9.0;
         self.text(title, tx, yy + 16.0, W_BOLD, 9.0, accent, 1.1);
         let (right, rc) = if !a.note.is_empty() {
@@ -603,7 +836,15 @@ impl Canvas<'_> {
             (format!("{} g", gold(a.cost)), C_LIGHT)
         };
         let rw = self.measure(&right, W_SEMI, 11.0);
-        self.text(&right, PANEL_W - PAD - 4.0 - rw, yy + 16.0, W_SEMI, 11.0, rc, 0.0);
+        self.text(
+            &right,
+            PANEL_W - PAD - 4.0 - rw,
+            yy + 16.0,
+            W_SEMI,
+            11.0,
+            rc,
+            0.0,
+        );
         let mut name = a.name.clone();
         if !a.complete && !a.target.is_empty() && a.target != a.name {
             name += &format!("  →  {}", a.target);

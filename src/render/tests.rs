@@ -40,11 +40,23 @@ pub(crate) fn sample_result() -> Result {
             ev("Leona", 0.06, 0.1, false, 0, 4, 7),
         ],
         picks: vec![
-            pick(3157, "Zhonya's Hourglass", 3250, 3250, &["stasis vs Zed, Talon", "vs 88% physical dmg"]),
+            pick(
+                3157,
+                "Zhonya's Hourglass",
+                3250,
+                3250,
+                &["stasis vs Zed, Talon", "vs 88% physical dmg"],
+            ),
             pick(3118, "Malignance", 2700, 2700, &["core Mage stats"]),
             pick(4645, "Shadowflame", 3200, 3200, &["pen: avg 41 MR"]),
         ],
-        boots: Some(pick(3047, "Plated Steelcaps", 1200, 900, &["vs auto-attacks: Jinx, Zed"])),
+        boots: Some(pick(
+            3047,
+            "Plated Steelcaps",
+            1200,
+            900,
+            &["vs auto-attacks: Jinx, Zed"],
+        )),
         buy_now: Some(BuyAdvice {
             id: 1058,
             name: "Needlessly Large Rod".into(),
@@ -93,6 +105,7 @@ fn sample_two() -> Result {
 }
 
 /// Draws img over dst at (x, y).
+#[allow(clippy::needless_range_loop)]
 fn over(dst: &mut Rgba, img: &Rgba, x: u32, y: u32) {
     for py in 0..img.h {
         for px in 0..img.w {
@@ -110,17 +123,46 @@ fn over(dst: &mut Rgba, img: &Rgba, x: u32, y: u32) {
 /// version's preview so the two can be compared.
 #[test]
 fn preview() {
-    let Ok(out) = std::env::var("PREVIEW_OUT") else { return };
+    let Ok(out) = std::env::var("PREVIEW_OUT") else {
+        return;
+    };
     let mut r = Renderer::new(&[]);
-    let a = r.render(&sample_result(), None, &Style { scale: 1.0, opacity: 1.0, ..Default::default() });
-    let b = r.render(&sample_two(), None, &Style { scale: 1.25, opacity: 0.92, ..Default::default() });
-    let st = r.status("Waiting for a game...", &Style { scale: 1.0, ..Default::default() });
+    let a = r.render(
+        &sample_result(),
+        None,
+        &Style {
+            scale: 1.0,
+            opacity: 1.0,
+            ..Default::default()
+        },
+    );
+    let b = r.render(
+        &sample_two(),
+        None,
+        &Style {
+            scale: 1.25,
+            opacity: 0.92,
+            ..Default::default()
+        },
+    );
+    let st = r.status(
+        "Waiting for a game...",
+        &Style {
+            scale: 1.0,
+            ..Default::default()
+        },
+    );
     let (w, h) = (a.w + b.w + 60, b.h + 120);
     let mut bg = Rgba::new(w, h);
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            bg.pix[i..i + 4].copy_from_slice(&[(40 + (x * 3 + y) % 60) as u8, (70 + (x + y * 2) % 50) as u8, (40 + (x * y) % 40) as u8, 255]);
+            bg.pix[i..i + 4].copy_from_slice(&[
+                (40 + (x * 3 + y) % 60) as u8,
+                (70 + (x + y * 2) % 50) as u8,
+                (40 + (x * y) % 40) as u8,
+                255,
+            ]);
         }
     }
     over(&mut bg, &a, 20, 20);
@@ -136,9 +178,28 @@ fn render_scales() {
     res.counter = sample_two().counter;
     let mut s = 0.6;
     while s <= 3.0 {
-        let img = r.render(&res, None, &Style { scale: s, opacity: 0.9, ..Default::default() });
-        assert!(img.w >= 100 && img.h >= 100, "scale {s:.2}: bad size {}x{}", img.w, img.h);
-        let _ = r.status("Waiting", &Style { scale: s, ..Default::default() });
+        let img = r.render(
+            &res,
+            None,
+            &Style {
+                scale: s,
+                opacity: 0.9,
+                ..Default::default()
+            },
+        );
+        assert!(
+            img.w >= 100 && img.h >= 100,
+            "scale {s:.2}: bad size {}x{}",
+            img.w,
+            img.h
+        );
+        let _ = r.status(
+            "Waiting",
+            &Style {
+                scale: s,
+                ..Default::default()
+            },
+        );
         let _ = r.app_icon((16.0 * s) as u32);
         s += 0.07;
     }
@@ -163,12 +224,32 @@ fn icons_are_cached_and_drawn() {
     }
     let ic = OneIcon(Arc::new(src));
     let mut r = Renderer::new(&[]);
-    let img = r.render(&sample_result(), Some(&ic), &Style { scale: 1.0, opacity: 1.0, ..Default::default() });
+    let img = r.render(
+        &sample_result(),
+        Some(&ic),
+        &Style {
+            scale: 1.0,
+            opacity: 1.0,
+            ..Default::default()
+        },
+    );
     // The first pick's icon is at (12, y) with its middle well inside.
-    let red = img.pix.chunks_exact(4).filter(|p| p[0] > 180 && p[1] < 60).count();
+    let red = img
+        .pix
+        .chunks_exact(4)
+        .filter(|p| p[0] > 180 && p[1] < 60)
+        .count();
     assert!(red > 38 * 38 * 3, "icons not drawn: {red} red pixels");
     let n = r.icons.len();
-    r.render(&sample_result(), Some(&ic), &Style { scale: 1.0, opacity: 1.0, ..Default::default() });
+    r.render(
+        &sample_result(),
+        Some(&ic),
+        &Style {
+            scale: 1.0,
+            opacity: 1.0,
+            ..Default::default()
+        },
+    );
     assert_eq!(r.icons.len(), n, "icons scaled again instead of reused");
 }
 
@@ -192,18 +273,35 @@ fn gold_format() {
 
 #[test]
 fn scaler_matches_go() {
-    let Ok(out) = std::env::var("SCALE_OUT") else { return };
-    let src = Rgba::from_png(&std::fs::read(format!("{}/testdata/mayhem_cards.png", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+    let Ok(out) = std::env::var("SCALE_OUT") else {
+        return;
+    };
+    let src = Rgba::from_png(
+        &std::fs::read(format!(
+            "{}/testdata/mayhem_cards.png",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
     for w in [97u32, 301] {
         let h = w * src.h / src.w;
         let mine = scale_catmull_rom(&src, w, h);
         let name = format!("{out}_{}.png", (b'a' + (w % 26) as u8) as char);
         let go = Rgba::from_png(&std::fs::read(name).unwrap()).unwrap();
         assert_eq!((go.w, go.h), (w, h));
-        let diff: Vec<i32> = mine.pix.iter().zip(&go.pix).map(|(a, b)| (*a as i32 - *b as i32).abs()).collect();
+        let diff: Vec<i32> = mine
+            .pix
+            .iter()
+            .zip(&go.pix)
+            .map(|(a, b)| (*a as i32 - *b as i32).abs())
+            .collect();
         let max = diff.iter().max().unwrap();
         let mean = diff.iter().sum::<i32>() as f64 / diff.len() as f64;
         eprintln!("width {w}: max diff {max}, mean {mean:.3}");
-        assert!(mean < 1.0 && *max < 40, "scaler differs from Go's: max {max}, mean {mean}");
+        assert!(
+            mean < 1.0 && *max < 40,
+            "scaler differs from Go's: max {max}, mean {mean}"
+        );
     }
 }

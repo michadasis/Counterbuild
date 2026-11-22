@@ -10,13 +10,21 @@ fn setup_data(dir: &Path) {
     let v = dir.join("ddragon/16.21.1");
     std::fs::create_dir_all(&v).unwrap();
     for f in ["item.json", "champion.json"] {
-        std::fs::copy(format!("{}/engine/testdata/{f}", env!("CARGO_MANIFEST_DIR")), v.join(f)).unwrap();
+        std::fs::copy(
+            format!("{}/engine/testdata/{f}", env!("CARGO_MANIFEST_DIR")),
+            v.join(f),
+        )
+        .unwrap();
     }
 }
 
 fn live_json() -> Vec<u8> {
     let p = |champ: &str, team: &str, pos: &str, items: &[i32]| {
-        let its: Vec<_> = items.iter().enumerate().map(|(i, id)| json!({"itemID": id, "count": 1, "slot": i})).collect();
+        let its: Vec<_> = items
+            .iter()
+            .enumerate()
+            .map(|(i, id)| json!({"itemID": id, "count": 1, "slot": i}))
+            .collect();
         json!({"championName": champ, "rawChampionName": format!("game_character_displayname_{champ}"), "level": 9,
             "position": pos, "team": team, "riotId": format!("{champ}#T"), "summonerName": format!("{champ}#T"), "items": its})
     };
@@ -49,11 +57,20 @@ fn step_end_to_end() {
     cfg.meta_source = "off".into(); // tests never contact OP.GG
     let a = App::new(cfg, &dir, &[], None);
     a.data.refresh();
-    assert!(a.data.catalog().is_some(), "catalog not loaded from cache: {:?}", a.data.err());
+    assert!(
+        a.data.catalog().is_some(),
+        "catalog not loaded from cache: {:?}",
+        a.data.err()
+    );
     let f = a.step();
     let img = f.img.as_ref().expect("expected a frame");
     assert!(f.show && f.in_game);
-    assert!(img.w >= 200 && img.h >= 200, "frame too small: {}x{}", img.w, img.h);
+    assert!(
+        img.w >= 200 && img.h >= 200,
+        "frame too small: {}x{}",
+        img.w,
+        img.h
+    );
     a.hist.save();
     assert!(dir.join("history.json").exists(), "history not saved");
 }
@@ -66,7 +83,10 @@ fn no_game() {
     cfg.meta_source = "off".into();
     let a = App::new(cfg, &dir, &[], None);
     let f = a.step();
-    assert!(!f.show && !f.in_game, "expected an empty frame without a game");
+    assert!(
+        !f.show && !f.in_game,
+        "expected an empty frame without a game"
+    );
 }
 
 #[test]
@@ -77,7 +97,11 @@ fn config_bad_json_is_kept() {
     std::fs::write(&p, bad).unwrap();
     let (c, err) = Config::load(&p);
     assert!(err.is_some() && c.hotkey == Config::default().hotkey);
-    assert_eq!(std::fs::read(&p).unwrap(), bad, "broken config was overwritten");
+    assert_eq!(
+        std::fs::read(&p).unwrap(),
+        bad,
+        "broken config was overwritten"
+    );
 }
 
 #[test]
@@ -85,24 +109,34 @@ fn config_reads_go_files() {
     // A config.json the Go version wrote, with keys in other case and a null.
     let dir = temp_dir();
     let p = dir.join("config.json");
-    std::fs::write(&p, r#"{"Hotkey": "F8", "position": "LEFT", "scale": 1, "opacity": null, "maxItems": 9,
-        "core": {"Jinx": ["Infinity Edge"]}, "unknown": true}"#)
+    std::fs::write(
+        &p,
+        r#"{"Hotkey": "F8", "position": "LEFT", "scale": 1, "opacity": null, "maxItems": 9,
+        "core": {"Jinx": ["Infinity Edge"]}, "unknown": true}"#,
+    )
     .unwrap();
     let (c, err) = Config::load(&p);
     assert!(err.is_none(), "{err:?}");
     assert_eq!(c.hotkey, "F8");
     assert_eq!(c.position, "left");
     assert_eq!(c.opacity, 0.94);
-    assert_eq!(c.max_items, 3, "out of range values fall back to the default");
+    assert_eq!(
+        c.max_items, 3,
+        "out of range values fall back to the default"
+    );
     assert_eq!(c.core["Jinx"], ["Infinity Edge"]);
-    assert!(!c.file_changed(), "the file was rewritten with the new options");
+    assert!(
+        !c.file_changed(),
+        "the file was rewritten with the new options"
+    );
     let (again, _) = Config::load(&p);
     assert_eq!(again, c);
 }
 
 fn unix(y_m_d_h_m_s: (i64, i64, i64, i64, i64, i64)) -> i64 {
     let (y, mo, d, h, mi, s) = y_m_d_h_m_s;
-    let t = crate::timeutil::parse(&format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")).unwrap();
+    let t =
+        crate::timeutil::parse(&format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")).unwrap();
     crate::timeutil::unix(t)
 }
 
@@ -132,12 +166,24 @@ fn mode_name_skips_unsupported_modes() {
 
 #[test]
 fn history_keys() {
-    for (mode, want) in [("ranked", "Soraka"), ("", "Soraka"), ("aram", "Soraka@aram"), ("urf", "Soraka@urf")] {
+    for (mode, want) in [
+        ("ranked", "Soraka"),
+        ("", "Soraka"),
+        ("aram", "Soraka@aram"),
+        ("urf", "Soraka@urf"),
+    ] {
         assert_eq!(history_key("Soraka", mode), want);
     }
     let h = History::load(&temp_dir().join("history.json"));
-    h.observe(&history_key("Soraka", "aram"), crate::timeutil::unix(SystemTime::now()), &[3083]);
-    assert!(h.affinity(&history_key("Soraka", "ranked")).is_empty(), "an ARAM build must not count on the Rift");
+    h.observe(
+        &history_key("Soraka", "aram"),
+        crate::timeutil::unix(SystemTime::now()),
+        &[3083],
+    );
+    assert!(
+        h.affinity(&history_key("Soraka", "ranked")).is_empty(),
+        "an ARAM build must not count on the Rift"
+    );
 }
 
 #[test]
@@ -156,7 +202,9 @@ fn history_same_game_despite_jitter() {
     let p = temp_dir().join("h.json");
     let h = History::load(&p);
     // Right at a 30 s boundary.
-    let start = UNIX_EPOCH + Duration::from_secs(unix((2026, 11, 1, 20, 0, 29)) as u64) + Duration::from_millis(900);
+    let start = UNIX_EPOCH
+        + Duration::from_secs(unix((2026, 11, 1, 20, 0, 29)) as u64)
+        + Duration::from_millis(900);
     for i in 0..200i64 {
         let jitter = (i % 7 - 3) * 150;
         let drift = i * 200; // 40 s of lag over the game
@@ -170,11 +218,22 @@ fn history_same_game_despite_jitter() {
     h.save();
     // The app restarting mid-game must not count the items again either.
     let h = History::load(&p);
-    h.observe("Jinx", crate::timeutil::unix(start + Duration::from_secs(41)), &[3031, 3036, 3072]);
+    h.observe(
+        "Jinx",
+        crate::timeutil::unix(start + Duration::from_secs(41)),
+        &[3031, 3036, 3072],
+    );
     let a = h.affinity("Jinx");
-    assert!(a[&3031] == 0.25 && a[&3036] == 0.25 && a[&3072] == 0.25, "items counted more than once in one game: {a:?}");
+    assert!(
+        a[&3031] == 0.25 && a[&3036] == 0.25 && a[&3072] == 0.25,
+        "items counted more than once in one game: {a:?}"
+    );
     // A later game on the same champion counts again.
-    h.observe("Jinx", crate::timeutil::unix(start + Duration::from_secs(35 * 60)), &[3031]);
+    h.observe(
+        "Jinx",
+        crate::timeutil::unix(start + Duration::from_secs(35 * 60)),
+        &[3031],
+    );
     assert_eq!(h.count("Jinx", 3031), 2, "next game not counted");
 }
 
@@ -199,14 +258,19 @@ fn run_stops_and_saves() {
     let b = a.clone();
     let frames = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let f2 = frames.clone();
-    let t = std::thread::spawn(move || b.run(|_| {
-        f2.fetch_add(1, Ordering::SeqCst);
-    }));
+    let t = std::thread::spawn(move || {
+        b.run(|_| {
+            f2.fetch_add(1, Ordering::SeqCst);
+        })
+    });
     std::thread::sleep(Duration::from_millis(700));
     a.wake();
     std::thread::sleep(Duration::from_millis(100));
     a.stop();
     t.join().unwrap();
     let n = frames.load(Ordering::SeqCst);
-    assert!((3..=6).contains(&n), "expected a frame per poll and one for the wake, got {n}");
+    assert!(
+        (3..=6).contains(&n),
+        "expected a frame per poll and one for the wake, got {n}"
+    );
 }

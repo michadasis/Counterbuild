@@ -60,7 +60,9 @@ pub(crate) fn epoch() -> SystemTime {
 }
 
 pub(crate) fn fresh(t: SystemTime) -> bool {
-    SystemTime::now().duration_since(t).is_ok_and(|d| d < FRESH_FOR)
+    SystemTime::now()
+        .duration_since(t)
+        .is_ok_and(|d| d < FRESH_FOR)
 }
 
 pub(crate) const FRESH_FOR: Duration = Duration::from_secs(24 * 3600);
@@ -120,7 +122,10 @@ pub(crate) struct ToolSpec {
 }
 
 static RE_PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b[a-z_][a-z0-9_]*(?:\[\])?(?:\.(?:[a-z_][a-z0-9_]*(?:\[\])?|\{[a-z0-9_,\s]+\}))+").unwrap()
+    Regex::new(
+        r"(?i)\b[a-z_][a-z0-9_]*(?:\[\])?(?:\.(?:[a-z_][a-z0-9_]*(?:\[\])?|\{[a-z0-9_,\s]+\}))+",
+    )
+    .unwrap()
 });
 
 /// Field paths in free text that look like build data.
@@ -129,7 +134,10 @@ pub(crate) fn build_paths(text: &str) -> Vec<String> {
     for m in RE_PATH.find_iter(text) {
         let m = m.as_str();
         let l = m.to_lowercase();
-        if !(l.contains("item") || l.contains("boot") || l.contains("build")) || l.contains("rune") || out.iter().any(|o| o == m) {
+        if !(l.contains("item") || l.contains("boot") || l.contains("build"))
+            || l.contains("rune")
+            || out.iter().any(|o| o == m)
+        {
             continue;
         }
         out.push(m.to_string());
@@ -141,7 +149,10 @@ pub(crate) fn build_paths(text: &str) -> Vec<String> {
 }
 
 pub(crate) fn norm(s: &str) -> String {
-    s.to_lowercase().chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).collect()
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .collect()
 }
 
 /// The enum value matching one of the candidates, or "".
@@ -184,7 +195,15 @@ pub(crate) fn position_aliases(p: &str) -> &'static [&'static str] {
 
 pub(crate) fn mode_aliases(m: &str) -> &'static [&'static str] {
     match m {
-        "ranked" => &["ranked", "rank", "solo", "rankedsolo", "solorank", "classic", "normal"],
+        "ranked" => &[
+            "ranked",
+            "rank",
+            "solo",
+            "rankedsolo",
+            "solorank",
+            "classic",
+            "normal",
+        ],
         "aram" => &["aram"],
         "urf" => &["urf", "arurf"],
         _ => &[],
@@ -263,7 +282,9 @@ pub(crate) fn save_json<T: Serialize>(path: &Path, v: &T) {
 /// Removes cache folders of patches other than keep, so cached builds don't
 /// pile up patch after patch.
 pub(crate) fn prune_versions(dir: &Path, keep: &str) {
-    let Ok(ents) = std::fs::read_dir(dir) else { return };
+    let Ok(ents) = std::fs::read_dir(dir) else {
+        return;
+    };
     if keep.is_empty() {
         return;
     }
@@ -278,7 +299,11 @@ pub(crate) fn prune_versions(dir: &Path, keep: &str) {
 pub(crate) fn spawn_logged(logf: Logf, what: &'static str, f: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-            let msg = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            let msg = e
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| e.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
             logf(&format!("{what}: fetch crashed: {msg}"));
         }
     });
@@ -286,7 +311,13 @@ pub(crate) fn spawn_logged(logf: Logf, what: &'static str, f: impl FnOnce() + Se
 
 impl Provider {
     /// Creates a provider. dir is the app data folder.
-    pub fn new(url: &str, dir: &Path, app_version: &str, logf: Option<Logf>, on_ready: Option<Arc<dyn Fn() + Send + Sync>>) -> Provider {
+    pub fn new(
+        url: &str,
+        dir: &Path,
+        app_version: &str,
+        logf: Option<Logf>,
+        on_ready: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Provider {
         Provider {
             url: url.into(),
             dir: dir.join("meta"),
@@ -318,7 +349,10 @@ impl Provider {
 
     fn cache_path(&self, r: &Request) -> PathBuf {
         // "_v2": builds cached before OP.GG's text form was parsed lack slots.
-        self.dir.join("opgg").join(&r.version).join(format!("{}_v2.json", r.key()))
+        self.dir
+            .join("opgg")
+            .join(&r.version)
+            .join(format!("{}_v2.json", r.key()))
     }
 
     fn load_disk(&self, r: &Request) -> Option<Cached> {
@@ -327,7 +361,8 @@ impl Provider {
 
     fn save_disk(&self, r: &Request, c: &Cached) {
         save_json(&self.cache_path(r), c);
-        self.prune_once.call_once(|| prune_versions(&self.dir.join("opgg"), &r.version));
+        self.prune_once
+            .call_once(|| prune_versions(&self.dir.join("opgg"), &r.version));
     }
 
     /// Cached build data for r (None if none yet). Starts a background
@@ -357,7 +392,12 @@ impl Provider {
             });
         }
         let c = c.filter(|c| !c.pop.is_empty())?;
-        Some(Meta { pop: c.pop, wr: c.wr, slot: c.slot, source: "OP.GG".into() })
+        Some(Meta {
+            pop: c.pop,
+            wr: c.wr,
+            slot: c.slot,
+            source: "OP.GG".into(),
+        })
     }
 
     fn fetch(&self, r: &Request, cat: &Catalog, k: &str) {
@@ -375,11 +415,20 @@ impl Provider {
             Err(e) => {
                 st.retry_at.insert(k.into(), Instant::now() + RETRY_AFTER);
                 drop(st);
-                self.log(&format!("OP.GG: {} {} {} failed: {e}", r.champ_id, r.position, r.mode));
+                self.log(&format!(
+                    "OP.GG: {} {} {} failed: {e}",
+                    r.champ_id, r.position, r.mode
+                ));
                 return;
             }
         };
-        let c = Cached { pop: ex.pop, wr: ex.wr, slot: ex.slot, how: ex.how.clone(), fetched: SystemTime::now() };
+        let c = Cached {
+            pop: ex.pop,
+            wr: ex.wr,
+            slot: ex.slot,
+            how: ex.how.clone(),
+            fetched: SystemTime::now(),
+        };
         if c.pop.is_empty() {
             st.retry_at.insert(k.into(), Instant::now() + EMPTY_RETRY);
             drop(st);
@@ -393,7 +442,10 @@ impl Provider {
         self.save_disk(r, &c);
         st.mem.insert(k.into(), c);
         drop(st);
-        self.log(&format!("OP.GG: {} {} {}: {n} items from {} entries ({})", r.champ_id, r.position, r.mode, ex.entries, ex.how));
+        self.log(&format!(
+            "OP.GG: {} {} {}: {n} items from {} entries ({})",
+            r.champ_id, r.position, r.mode, ex.entries, ex.how
+        ));
         self.ready();
     }
 
@@ -410,8 +462,16 @@ impl Provider {
                 params.insert("cursor".into(), Value::String(cursor.clone()));
             }
             let raw = c.call("tools/list", Some(Value::Object(params)))?;
-            let tools = raw.get("tools").and_then(Value::as_array).cloned().unwrap_or_default();
-            cursor = raw.get("nextCursor").and_then(Value::as_str).unwrap_or("").to_string();
+            let tools = raw
+                .get("tools")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            cursor = raw
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             raw_pages.push(raw);
             all.extend(tools);
             if cursor.is_empty() {
@@ -422,7 +482,12 @@ impl Provider {
         if let Ok(b) = serde_json::to_vec_pretty(&raw_pages) {
             let _ = std::fs::write(self.dir.join("opgg_tools.json"), b);
         }
-        let name_of = |t: &Value| t.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let name_of = |t: &Value| {
+            t.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let mut pick: Option<&Value> = None;
         let mut best = 0;
         for t in &all {
@@ -437,30 +502,62 @@ impl Provider {
         }
         let Some(pick) = pick else {
             let names: Vec<String> = all.iter().map(name_of).collect();
-            return Err(format!("no champion analysis tool among {} tools ({})", all.len(), truncate(&names.join(", "), 300)));
+            return Err(format!(
+                "no champion analysis tool among {} tools ({})",
+                all.len(),
+                truncate(&names.join(", "), 300)
+            ));
         };
         let schema = pick.get("inputSchema").cloned().unwrap_or(Value::Null);
-        let mut t = ToolSpec { name: name_of(pick), ..Default::default() };
-        for r in schema.get("required").and_then(Value::as_array).into_iter().flatten() {
+        let mut t = ToolSpec {
+            name: name_of(pick),
+            ..Default::default()
+        };
+        for r in schema
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             if let Some(r) = r.as_str() {
                 t.required.insert(r.into());
             }
         }
-        let mut hint_text = pick.get("description").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut hint_text = pick
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if let Some(props) = schema.get("properties").and_then(Value::as_object) {
             for (name, ps) in props {
-                let en: Vec<String> = ps.get("enum").and_then(Value::as_array).into_iter().flatten().map(value_text).collect();
+                let en: Vec<String> = ps
+                    .get("enum")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(value_text)
+                    .collect();
                 t.props.insert(name.clone(), en);
                 let ln = name.to_lowercase();
                 if ln.contains("field") || ln.contains("output") {
                     t.fields = name.clone();
                     hint_text.push(' ');
                     hint_text.push_str(ps.get("description").and_then(Value::as_str).unwrap_or(""));
-                    for e in ps.pointer("/items/enum").and_then(Value::as_array).into_iter().flatten() {
+                    for e in ps
+                        .pointer("/items/enum")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
                         hint_text.push(' ');
                         hint_text.push_str(&value_text(e));
                     }
-                    for e in ps.get("examples").and_then(Value::as_array).into_iter().flatten() {
+                    for e in ps
+                        .get("examples")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
                         hint_text.push_str(&e.to_string());
                     }
                 }
@@ -468,7 +565,12 @@ impl Provider {
         }
         t.hints = build_paths(&hint_text);
         let names: Vec<&str> = t.props.keys().map(String::as_str).collect();
-        self.log(&format!("OP.GG: using tool {} (params: {}; field hints: {})", t.name, names.join(", "), t.hints.len()));
+        self.log(&format!(
+            "OP.GG: using tool {} (params: {}; field hints: {})",
+            t.name,
+            names.join(", "),
+            t.hints.len()
+        ));
         let t = Arc::new(t);
         self.state().tool = Some(t.clone());
         Ok(t)
@@ -493,7 +595,11 @@ impl Provider {
         });
         match c.call("initialize", Some(params)) {
             Ok(raw) => {
-                c.proto = raw.get("protocolVersion").and_then(Value::as_str).unwrap_or("").to_string();
+                c.proto = raw
+                    .get("protocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 c.notify("notifications/initialized");
                 (c, Ok(()))
             }
@@ -510,7 +616,12 @@ impl Provider {
         res
     }
 
-    fn query_with(&self, c: &mut McpClient, r: &Request, cat: &Catalog) -> Result<Extracted, String> {
+    fn query_with(
+        &self,
+        c: &mut McpClient,
+        r: &Request,
+        cat: &Catalog,
+    ) -> Result<Extracted, String> {
         let t = self.find_tool(c)?;
         let base = t.args(r);
         let mut tries: Vec<Option<Vec<String>>> = Vec::new();
@@ -536,7 +647,10 @@ impl Provider {
                 args.insert(t.fields.clone(), json!(f));
             }
             let args = Value::Object(args);
-            let text = match c.call("tools/call", Some(json!({"name": t.name, "arguments": args}))) {
+            let text = match c.call(
+                "tools/call",
+                Some(json!({"name": t.name, "arguments": args})),
+            ) {
                 Err(e) => {
                     let text = e.clone();
                     last_err = Some(e);

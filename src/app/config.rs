@@ -68,7 +68,9 @@ impl Default for Config {
 /// values are ignored, and a value of the wrong type is an error.
 fn parse(b: &[u8]) -> Result<Config, String> {
     let user: Value = serde_json::from_slice(b).map_err(|e| e.to_string())?;
-    let Value::Object(user) = user else { return Err("config.json is not a JSON object".into()) };
+    let Value::Object(user) = user else {
+        return Err("config.json is not a JSON object".into());
+    };
     let mut merged = serde_json::to_value(Config::default()).map_err(|e| e.to_string())?;
     let obj = merged.as_object_mut().unwrap();
     let names: Vec<String> = obj.keys().cloned().collect();
@@ -119,7 +121,10 @@ impl Config {
         if self.hotkey.is_empty() {
             self.hotkey = d.hotkey.clone();
         }
-        self.position = POSITIONS.iter().find(|p| p.eq_ignore_ascii_case(&self.position)).map_or(d.position.clone(), |p| p.to_string());
+        self.position = POSITIONS
+            .iter()
+            .find(|p| p.eq_ignore_ascii_case(&self.position))
+            .map_or(d.position.clone(), |p| p.to_string());
         if !(0.5..=3.0).contains(&self.scale) {
             self.scale = d.scale;
         }
@@ -177,7 +182,10 @@ impl Config {
 
     /// Replaces the settings with other's, keeping this file's bookkeeping.
     pub fn replace_settings(&mut self, other: &Config) {
-        let (path, raw) = (std::mem::take(&mut self.path), std::mem::take(&mut self.raw));
+        let (path, raw) = (
+            std::mem::take(&mut self.path),
+            std::mem::take(&mut self.raw),
+        );
         *self = other.clone();
         (self.path, self.raw) = (path, raw);
     }

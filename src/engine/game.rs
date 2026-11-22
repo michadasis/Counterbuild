@@ -162,13 +162,18 @@ pub struct LivePlayer {
 impl LivePlayer {
     /// The Data Dragon id, independent of client language.
     pub fn champ_id(&self) -> &str {
-        self.raw_champion_name.strip_prefix("game_character_displayname_").unwrap_or(&self.champion_name)
+        self.raw_champion_name
+            .strip_prefix("game_character_displayname_")
+            .unwrap_or(&self.champion_name)
     }
 
     pub fn has_smite(&self) -> bool {
         [&self.summoner_spells.one, &self.summoner_spells.two]
             .iter()
-            .any(|s| s.raw_display_name.to_lowercase().contains("smite") || s.display_name.to_lowercase().contains("smite"))
+            .any(|s| {
+                s.raw_display_name.to_lowercase().contains("smite")
+                    || s.display_name.to_lowercase().contains("smite")
+            })
     }
 }
 
@@ -192,7 +197,9 @@ impl LiveGame {
         let keys = [&ap.riot_id, &ap.riot_id_game_name, &ap.summoner_name];
         for k in keys.iter().filter(|k| !k.is_empty()) {
             if let Some(i) = self.all_players.iter().position(|p| {
-                &p.riot_id == *k || &p.summoner_name == *k || (!p.riot_id_game_name.is_empty() && &p.riot_id_game_name == *k)
+                &p.riot_id == *k
+                    || &p.summoner_name == *k
+                    || (!p.riot_id_game_name.is_empty() && &p.riot_id_game_name == *k)
             }) {
                 return Some(i);
             }
@@ -200,7 +207,11 @@ impl LiveGame {
         // Fall back to a name prefix match ("Name#TAG" vs "Name").
         for k in keys.iter().filter(|k| !k.is_empty()) {
             let b = base(k);
-            if let Some(i) = self.all_players.iter().position(|p| base(&p.riot_id) == b || base(&p.summoner_name) == b) {
+            if let Some(i) = self
+                .all_players
+                .iter()
+                .position(|p| base(&p.riot_id) == b || base(&p.summoner_name) == b)
+            {
                 return Some(i);
             }
         }

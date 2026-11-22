@@ -84,7 +84,12 @@ const OFFER_HOLD: Duration = Duration::from_millis(2500); // keep showing an off
 
 impl App {
     /// Builds the app. dir is the data folder; font_dirs are searched for Segoe UI.
-    pub fn new(cfg: Config, dir: &Path, font_dirs: &[&Path], logger: Option<Arc<Logger>>) -> Arc<App> {
+    pub fn new(
+        cfg: Config,
+        dir: &Path,
+        font_dirs: &[&Path],
+        logger: Option<Arc<Logger>>,
+    ) -> Arc<App> {
         Arc::new_cyclic(|me: &std::sync::Weak<App>| {
             let wake = {
                 let me = me.clone();
@@ -100,11 +105,17 @@ impl App {
                     l.print(s);
                 }
             });
-            let a = App {
+            App {
                 data: Arc::new(Data::new(dir, &cfg.data_url, Some(wake.clone()))),
                 live: Live::new(&cfg.live_url),
                 hist: History::load(&dir.join("history.json")),
-                meta: Arc::new(Provider::new(&cfg.meta_url, dir, crate::VERSION, Some(logf), Some(wake))),
+                meta: Arc::new(Provider::new(
+                    &cfg.meta_url,
+                    dir,
+                    crate::VERSION,
+                    Some(logf),
+                    Some(wake),
+                )),
                 r: Mutex::new(Renderer::new(font_dirs)),
                 cfg: Mutex::new(cfg),
                 log: logger,
@@ -114,8 +125,7 @@ impl App {
                 scale_bits: AtomicU64::new(1f64.to_bits()),
                 lp: Mutex::new(LoopState::default()),
                 aug: Mutex::new(AugState::default()),
-            };
-            a
+            }
         })
     }
 
@@ -209,7 +219,11 @@ impl App {
                     }
                     break;
                 }
-                woken = self.wake_cv.wait_timeout(woken, next - now).unwrap_or_else(|e| e.into_inner()).0;
+                woken = self
+                    .wake_cv
+                    .wait_timeout(woken, next - now)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
         }
     }
@@ -218,7 +232,11 @@ impl App {
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.step())) {
             Ok(f) => f,
             Err(e) => {
-                let msg = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+                let msg = e
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| e.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
                 self.logf(format!("step failed: {msg}"));
                 Frame::default()
             }
@@ -226,13 +244,21 @@ impl App {
     }
 
     fn status(&self, msg: &str, style: &Style) -> Frame {
-        Frame { img: Some(lock(&self.r).status(msg, style)), show: true, in_game: true }
+        Frame {
+            img: Some(lock(&self.r).status(msg, style)),
+            show: true,
+            in_game: true,
+        }
     }
 
     /// Performs one poll and returns what to show.
     pub fn step(self: &Arc<Self>) -> Frame {
         let cfg = self.config();
-        let style = Style { scale: self.scale(), opacity: cfg.opacity, hotkey: cfg.hotkey.clone() };
+        let style = Style {
+            scale: self.scale(),
+            opacity: cfg.opacity,
+            hotkey: cfg.hotkey.clone(),
+        };
 
         let b = match self.live.fetch() {
             Ok(b) => b,
@@ -244,7 +270,10 @@ impl App {
             }
         };
         let Ok(g) = engine::parse_live_game(&b) else {
-            return Frame { in_game: true, ..Default::default() }; // loading screen
+            return Frame {
+                in_game: true,
+                ..Default::default()
+            }; // loading screen
         };
         if lock(&self.lp).game_start.is_none() {
             self.data.refresh_in_background(); // cheap unless the patch check is due
@@ -260,7 +289,9 @@ impl App {
             };
             return self.status(msg, &style);
         };
-        let start = SystemTime::now().checked_sub(Duration::from_secs_f64(g.game_data.game_time.max(0.0))).unwrap_or(SystemTime::now());
+        let start = SystemTime::now()
+            .checked_sub(Duration::from_secs_f64(g.game_data.game_time.max(0.0)))
+            .unwrap_or(SystemTime::now());
         lock(&self.lp).game_start = Some(start);
 
         let mut champ = String::new();
@@ -273,7 +304,9 @@ impl App {
             if cfg.meta_source != "off" && !mode.is_empty() {
                 let req = meta::Request {
                     champ_id: champ.clone(),
-                    champ_name: ch.as_ref().map_or_else(|| champ.clone(), |c| c.name.clone()),
+                    champ_name: ch
+                        .as_ref()
+                        .map_or_else(|| champ.clone(), |c| c.name.clone()),
                     position: role_position(me, ch.as_ref(), mode).into(),
                     mode: mode.into(),
                     version: self.data.version(),
@@ -290,27 +323,52 @@ impl App {
         let mut res = cat.recommend(&g, &opts);
         if !res.supported {
             if res.note.is_empty() {
-                return Frame { in_game: true, ..Default::default() };
+                return Frame {
+                    in_game: true,
+                    ..Default::default()
+                };
             }
             return self.status(&res.note, &style);
         }
         if let Some(ch) = &ch {
-            if cfg.meta_source != "off" && augment_mode(&cfg.augments, &g.game_data.game_mode, g.game_data.map_number) {
-                let stats = self.meta.augments(ch.key, &ch.id, &self.data.version()).unwrap_or_default();
+            if cfg.meta_source != "off"
+                && augment_mode(
+                    &cfg.augments,
+                    &g.game_data.game_mode,
+                    g.game_data.map_number,
+                )
+            {
+                let stats = self
+                    .meta
+                    .augments(ch.key, &ch.id, &self.data.version())
+                    .unwrap_or_default();
                 let names = self.meta.augment_names().unwrap_or_default();
-                res.augments = self.augment_offer(meta::merge_augments(&stats, &names)).unwrap_or_default();
+                res.augments = self
+                    .augment_offer(meta::merge_augments(&stats, &names))
+                    .unwrap_or_default();
             }
         }
-        self.hist.observe(&history_key(&res.champ_id, mode), crate::timeutil::unix(start), &res.completed);
+        self.hist.observe(
+            &history_key(&res.champ_id, mode),
+            crate::timeutil::unix(start),
+            &res.completed,
+        );
         {
             let mut lp = lock(&self.lp);
-            if lp.last_save.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+            if lp
+                .last_save
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(30))
+            {
                 self.hist.save();
                 lp.last_save = Some(Instant::now());
             }
         }
         let img = lock(&self.r).render(&res, Some(&DataIcons(&self.data)), &style);
-        Frame { img: Some(img), show: true, in_game: true }
+        Frame {
+            img: Some(img),
+            show: true,
+            in_game: true,
+        }
     }
 
     /// Starts a screen read when one is due and returns the augment cards
@@ -342,7 +400,8 @@ impl App {
     fn scan(&self) {
         let reader = lock(&self.aug).reader.clone();
         let res = match reader {
-            Some(r) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r())).unwrap_or_else(|_| Err("crashed".into())),
+            Some(r) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r()))
+                .unwrap_or_else(|_| Err("crashed".into())),
             None => Ok(None),
         };
         let mut log_err = String::new();
@@ -399,7 +458,11 @@ pub fn history_key(champ: &str, mode: &str) -> String {
 
 /// Maps the game's lane assignment to a stats-site role, guessing from the
 /// champion when the game doesn't say (blind pick, customs).
-fn role_position(me: &engine::LivePlayer, ch: Option<&engine::Champion>, mode: &str) -> &'static str {
+fn role_position(
+    me: &engine::LivePlayer,
+    ch: Option<&engine::Champion>,
+    mode: &str,
+) -> &'static str {
     if mode == "aram" {
         return "none";
     }
@@ -436,13 +499,20 @@ pub fn mode_name(game_mode: &str, map_number: i32) -> &'static str {
 }
 
 /// Maps configured core item names for this champion to item ids.
-fn resolve_core(cat: &Catalog, core: &std::collections::BTreeMap<String, Vec<String>>, champ: &str) -> Vec<i32> {
+fn resolve_core(
+    cat: &Catalog,
+    core: &std::collections::BTreeMap<String, Vec<String>>,
+    champ: &str,
+) -> Vec<i32> {
     if core.is_empty() || champ.is_empty() {
         return Vec::new();
     }
     let ch = cat.champion(champ);
     let fold = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
-    let Some(names) = core.iter().find(|(k, _)| fold(k, champ) || ch.is_some_and(|c| fold(k, &c.name))).map(|(_, v)| v)
+    let Some(names) = core
+        .iter()
+        .find(|(k, _)| fold(k, champ) || ch.is_some_and(|c| fold(k, &c.name)))
+        .map(|(_, v)| v)
     else {
         return Vec::new();
     };

@@ -120,7 +120,10 @@ struct Reason {
 }
 
 fn reason(label: impl Into<String>, gold: f64) -> Reason {
-    Reason { label: label.into(), gold }
+    Reason {
+        label: label.into(),
+        gold,
+    }
 }
 
 struct Scorer<'a> {
@@ -150,7 +153,12 @@ struct Scorer<'a> {
 /// Boosts for items whose passive fits how an archetype plays.
 fn style_synergy(a: Archetype) -> &'static [(&'static str, f64)] {
     match a {
-        AdCaster => &[("spellblade", 1.35), ("manaflow", 1.3), ("transcendence", 1.15), ("dragonforce", 1.15)],
+        AdCaster => &[
+            ("spellblade", 1.35),
+            ("manaflow", 1.3),
+            ("transcendence", 1.15),
+            ("dragonforce", 1.15),
+        ],
         AdBruiser => &[("spellblade", 1.08), ("dragonforce", 1.05)],
         AdOnHit => &[("spellblade", 1.05)],
         _ => &[],
@@ -212,10 +220,18 @@ impl Scorer<'_> {
             wsum += w;
             if phys {
                 before += w * pen_mult(e.armor, self.my_ar_pct, self.my_leth);
-                after += w * pen_mult(e.armor, 1.0 - (1.0 - self.my_ar_pct) * (1.0 - add_pct), self.my_leth + add_flat);
+                after += w * pen_mult(
+                    e.armor,
+                    1.0 - (1.0 - self.my_ar_pct) * (1.0 - add_pct),
+                    self.my_leth + add_flat,
+                );
             } else {
                 before += w * pen_mult(e.mr, self.my_m_pct, self.my_m_pen);
-                after += w * pen_mult(e.mr, 1.0 - (1.0 - self.my_m_pct) * (1.0 - add_pct), self.my_m_pen + add_flat);
+                after += w * pen_mult(
+                    e.mr,
+                    1.0 - (1.0 - self.my_m_pct) * (1.0 - add_pct),
+                    self.my_m_pen + add_flat,
+                );
             }
         }
         if before <= 0.0 || wsum <= 0.0 {
@@ -248,22 +264,42 @@ impl Scorer<'_> {
         };
         match f {
             F_ANTI_HEAL => named("anti-heal: ", ctx.top_by(2, 0.35, |e| e.heal), "anti-heal"),
-            F_ANTI_SHIELD => named("anti-shield: ", ctx.top_by(2, 0.3, |e| e.shield), "anti-shield"),
-            F_ANTI_CRIT => named("vs crit: ", ctx.top_by(2, 0.15, |e| e.crit * e.auto), "vs crit"),
+            F_ANTI_SHIELD => named(
+                "anti-shield: ",
+                ctx.top_by(2, 0.3, |e| e.shield),
+                "anti-shield",
+            ),
+            F_ANTI_CRIT => named(
+                "vs crit: ",
+                ctx.top_by(2, 0.15, |e| e.crit * e.auto),
+                "vs crit",
+            ),
             F_ANTI_AUTO | F_ANTI_ATTACK_SPEED => named(
                 "vs auto-attacks: ",
                 ctx.top_by(2, 0.45, |e| e.auto * e.phys * (0.5 + e.threat * 2.5)),
                 "vs auto-attacks",
             ),
-            F_STASIS => named("stasis vs ", ctx.top_by(2, 0.3, |e| e.burst * (0.5 + e.threat * 2.5)), "stasis vs burst"),
+            F_STASIS => named(
+                "stasis vs ",
+                ctx.top_by(2, 0.3, |e| e.burst * (0.5 + e.threat * 2.5)),
+                "stasis vs burst",
+            ),
             F_SPELL_SHIELD => named(
                 "spell shield vs ",
-                ctx.top_by(2, 0.3, |e| (e.burst * (1.0 - e.phys)).max(e.cc * 0.8) * (0.5 + e.threat * 2.5)),
+                ctx.top_by(2, 0.3, |e| {
+                    (e.burst * (1.0 - e.phys)).max(e.cc * 0.8) * (0.5 + e.threat * 2.5)
+                }),
                 "spell shield",
             ),
             F_LIFELINE => "lifeline vs burst".into(),
-            F_CLEANSE => named("cleanse vs ", ctx.top_by(2, 0.5, |e| if e.suppress { 1.0 } else { 0.0 }), "cleanse vs CC"),
-            F_TANK_BUST | F_ARMOR_SHRED | F_MR_SHRED => named("shreds ", ctx.top_by(2, 0.6, |e| e.tank), "vs tanks"),
+            F_CLEANSE => named(
+                "cleanse vs ",
+                ctx.top_by(2, 0.5, |e| if e.suppress { 1.0 } else { 0.0 }),
+                "cleanse vs CC",
+            ),
+            F_TANK_BUST | F_ARMOR_SHRED | F_MR_SHRED => {
+                named("shreds ", ctx.top_by(2, 0.6, |e| e.tank), "vs tanks")
+            }
             F_MAGIC_DR => format!("vs {}% magic dmg", round((1.0 - ctx.phys) * 100.0)),
             F_REVIVE => "late-game insurance".into(),
             F_TEAM_UTILITY | F_ALLY_CLEANSE => "team utility".into(),
@@ -342,38 +378,59 @@ impl Scorer<'_> {
             fit_num += g * u[ST_AH];
             value += g * u[ST_AH];
         }
-        let fit = if nominal > 0.0 { fit_num / nominal } else { 0.3 };
+        let fit = if nominal > 0.0 {
+            fit_num / nominal
+        } else {
+            0.3
+        };
         let phys = self.ctx.phys;
         if armor_extra > 120.0 && phys >= 0.55 {
-            reasons.push(reason(format!("vs {}% physical dmg", round(phys * 100.0)), armor_extra));
+            reasons.push(reason(
+                format!("vs {}% physical dmg", round(phys * 100.0)),
+                armor_extra,
+            ));
         }
         if mr_extra > 120.0 && phys <= 0.45 {
-            reasons.push(reason(format!("vs {}% magic dmg", round((1.0 - phys) * 100.0)), mr_extra));
+            reasons.push(reason(
+                format!("vs {}% magic dmg", round((1.0 - phys) * 100.0)),
+                mr_extra,
+            ));
         }
         if st[ST_TENACITY] > 0.0 && self.ctx.cc >= 0.5 {
-            reasons.push(reason("tenacity vs heavy CC", st[ST_TENACITY] * 15.0 * cm[ST_TENACITY]));
+            reasons.push(reason(
+                "tenacity vs heavy CC",
+                st[ST_TENACITY] * 15.0 * cm[ST_TENACITY],
+            ));
         }
 
         // Penetration, valued by how much more damage it adds against these enemies.
         if st[ST_LETHALITY] > 0.0 || st[ST_ARMOR_PEN] > 0.0 {
-            let w = (u[ST_LETHALITY] * sign(st[ST_LETHALITY])).max(u[ST_ARMOR_PEN] * sign(st[ST_ARMOR_PEN]));
+            let w = (u[ST_LETHALITY] * sign(st[ST_LETHALITY]))
+                .max(u[ST_ARMOR_PEN] * sign(st[ST_ARMOR_PEN]));
             if w > 0.0 {
                 let gain = self.pen_gain(true, st[ST_ARMOR_PEN] / 100.0, st[ST_LETHALITY]);
                 let pv = gain * self.phys_off * self.phys_mine * w;
                 value += pv;
                 if pv > 200.0 {
-                    reasons.push(reason(format!("pen: avg {} armor", round(self.avg_resist(true))), pv));
+                    reasons.push(reason(
+                        format!("pen: avg {} armor", round(self.avg_resist(true))),
+                        pv,
+                    ));
                 }
             }
         }
         if st[ST_MAGIC_PEN] > 0.0 || st[ST_MAGIC_PEN_PCT] > 0.0 {
-            let w = (u[ST_MAGIC_PEN] * sign(st[ST_MAGIC_PEN])).max(u[ST_MAGIC_PEN_PCT] * sign(st[ST_MAGIC_PEN_PCT]));
+            let w = (u[ST_MAGIC_PEN] * sign(st[ST_MAGIC_PEN]))
+                .max(u[ST_MAGIC_PEN_PCT] * sign(st[ST_MAGIC_PEN_PCT]));
             if w > 0.0 {
                 let gain = self.pen_gain(false, st[ST_MAGIC_PEN_PCT] / 100.0, st[ST_MAGIC_PEN]);
                 let pv = gain * self.mag_off * (1.0 - self.phys_mine) * w;
                 value += pv;
                 if pv > 200.0 {
-                    reasons.push(reason(format!("pen: avg {} MR", round(self.avg_resist(false))), pv));
+                    reasons.push(reason(
+                        format!("pen: avg {} MR", round(self.avg_resist(false))),
+                        pv,
+                    ));
                 }
             }
         }
@@ -383,7 +440,10 @@ impl Scorer<'_> {
             let v = (self.my_ap + st[ST_AP]) * ex.ap_amp * STAT_GOLD[ST_AP] * u[ST_AP];
             value += v;
             if v > 400.0 {
-                reasons.push(reason(format!("+{}% total AP", (ex.ap_amp * 100.0) as i64), v));
+                reasons.push(reason(
+                    format!("+{}% total AP", (ex.ap_amp * 100.0) as i64),
+                    v,
+                ));
             }
         }
         if ex.dmg_amp > 0.0 {
@@ -393,10 +453,16 @@ impl Scorer<'_> {
             value += ex.tank_amp * 0.6 * self.offense() * fit * self.int(F_TANK_BUST);
         }
         if ex.armor_shred > 0.0 && self.arch.physical() {
-            value += self.pen_gain(true, ex.armor_shred * 0.6, 0.0) * self.phys_off * self.phys_mine * fit;
+            value += self.pen_gain(true, ex.armor_shred * 0.6, 0.0)
+                * self.phys_off
+                * self.phys_mine
+                * fit;
         }
         if ex.mr_shred > 0.0 && self.arch.magical() {
-            value += self.pen_gain(false, ex.mr_shred * 0.6, 0.0) * self.mag_off * (1.0 - self.phys_mine) * fit;
+            value += self.pen_gain(false, ex.mr_shred * 0.6, 0.0)
+                * self.mag_off
+                * (1.0 - self.phys_mine)
+                * fit;
         }
         if ex.magic_amp > 0.0 {
             let mut v = ex.magic_amp * self.mag_off * (1.0 - self.phys_mine) * 0.8;
@@ -410,7 +476,12 @@ impl Scorer<'_> {
         // well the item's stats suit this player and by how relevant its
         // effect is now.
         let mut passive = (it.cost as f64 * 0.15).max(it.cost as f64 - nominal);
-        if ex.ap_amp > 0.0 || ex.dmg_amp > 0.0 || ex.tank_amp > 0.0 || ex.armor_shred > 0.0 || ex.mr_shred > 0.0 {
+        if ex.ap_amp > 0.0
+            || ex.dmg_amp > 0.0
+            || ex.tank_amp > 0.0
+            || ex.armor_shred > 0.0
+            || ex.mr_shred > 0.0
+        {
             passive *= 0.5;
         }
         let mut pmul = 1.0;
@@ -504,7 +575,9 @@ impl Scorer<'_> {
     /// still win, since they score on what the enemy team does. Without
     /// slots, popular items get a smaller, flat boost.
     fn meta_boost(&self, id: i32) -> (f64, String) {
-        let Some(m) = self.meta else { return (0.0, String::new()) };
+        let Some(m) = self.meta else {
+            return (0.0, String::new());
+        };
         let p = m.pop.get(&id).copied().unwrap_or(0.0);
         let Some(&slot) = m.slot.get(&id) else {
             if p <= 0.0 {
@@ -512,7 +585,11 @@ impl Scorer<'_> {
             }
             // Popular, but not part of the build order (boots, starters).
             let w = if m.slot.is_empty() { 0.4 } else { 0.2 };
-            let label = if p >= 0.6 { format!("{} core", m.source) } else { format!("popular on {}", m.source) };
+            let label = if p >= 0.6 {
+                format!("{} core", m.source)
+            } else {
+                format!("popular on {}", m.source)
+            };
             return (w * p, label);
         };
         let mut boost = 0.8 * self.slot_fit(id);
@@ -520,14 +597,20 @@ impl Scorer<'_> {
         if d > 1.5 {
             boost = -0.25 * ((d - 1.5) / 1.5).min(1.0);
         }
-        let label = if slot < 3.5 { format!("{} core", m.source) } else { format!("{} item {}", m.source, round(slot)) };
+        let label = if slot < 3.5 {
+            format!("{} core", m.source)
+        } else {
+            format!("{} item {}", m.source, round(slot))
+        };
         (boost, label)
     }
 
     /// 1 for items players build as their next item (or are overdue on), 0..1
     /// for the item after that, and 0 for later or unknown items.
     fn slot_fit(&self, id: i32) -> f64 {
-        let Some(&slot) = self.meta.and_then(|m| m.slot.get(&id)) else { return 0.0 };
+        let Some(&slot) = self.meta.and_then(|m| m.slot.get(&id)) else {
+            return 0.0;
+        };
         let d = slot - self.next_slot as f64;
         if d <= 0.5 {
             1.0
@@ -544,7 +627,9 @@ impl Scorer<'_> {
     /// multiplier alone isn't enough. The floor is 80-110% of the best score,
     /// by popularity and fit, so a strong counter can still come first.
     fn meta_floor(&self, all: &mut [Scored]) {
-        let Some(m) = self.meta.filter(|m| !m.slot.is_empty()) else { return };
+        let Some(m) = self.meta.filter(|m| !m.slot.is_empty()) else {
+            return;
+        };
         let top = all.iter().fold(0.0_f64, |t, sc| t.max(sc.score));
         for sc in all.iter_mut() {
             let f = self.slot_fit(sc.it.id);
@@ -566,7 +651,10 @@ impl Scorer<'_> {
     /// they own them, as the settings promise. Among themselves they keep
     /// their order.
     fn pin_core(&self, all: &mut [Scored]) {
-        let top = all.iter().filter(|sc| !self.core.contains(&sc.it.id)).fold(0.0_f64, |t, sc| t.max(sc.score));
+        let top = all
+            .iter()
+            .filter(|sc| !self.core.contains(&sc.it.id))
+            .fold(0.0_f64, |t, sc| t.max(sc.score));
         for sc in all.iter_mut() {
             if self.core.contains(&sc.it.id) {
                 sc.score += top;
@@ -592,8 +680,16 @@ impl Scorer<'_> {
         let c = self.c;
         // Skip only when the top pick already is the counter; otherwise "buy
         // now" would point at a different item while the counter is urgent.
-        let pick_has = |f: Feature| res.picks.first().and_then(|p| c.item(p.id)).is_some_and(|it| it.feat & f != 0);
-        let wants = [(F_ANTI_HEAL, 0.55, "Anti-heal"), (F_CLEANSE, 0.75, "Cleanse")];
+        let pick_has = |f: Feature| {
+            res.picks
+                .first()
+                .and_then(|p| c.item(p.id))
+                .is_some_and(|it| it.feat & f != 0)
+        };
+        let wants = [
+            (F_ANTI_HEAL, 0.55, "Anti-heal"),
+            (F_CLEANSE, 0.75, "Cleanse"),
+        ];
         for (f, min, label) in wants {
             if self.int(f) < min || pick_has(f) || c.owns_feature(&live_items(owned), f) {
                 continue;
@@ -606,12 +702,17 @@ impl Scorer<'_> {
             let mut best: Option<&Item> = None;
             let mut best_fit = 0.0;
             for it in c.items.values() {
-                if it.feat & f == 0 || !it.purchasable || it.restricted || it.id >= 10000 || it.cost < 2000 {
+                if it.feat & f == 0
+                    || !it.purchasable
+                    || it.restricted
+                    || it.id >= 10000
+                    || it.cost < 2000
+                {
                     continue;
                 }
                 let (mut nom, mut fnum) = (0.0, 0.0);
-                for st in 0..NUM_STATS {
-                    let g = it.stats[st] * STAT_GOLD[st];
+                for (st, &gold) in STAT_GOLD.iter().enumerate() {
+                    let g = it.stats[st] * gold;
                     nom += g;
                     fnum += g * self.u[st];
                 }
@@ -624,18 +725,28 @@ impl Scorer<'_> {
                     best_fit = fit;
                 }
             }
-            let Some(best) = best.filter(|_| best_fit >= 0.45) else { continue };
+            let Some(best) = best.filter(|_| best_fit >= 0.45) else {
+                continue;
+            };
             let mut comp: Option<&Item> = None;
             for id in c.component_tree(best.id) {
                 if let Some(it) = c.item(id) {
-                    if it.feat & f != 0 && it.purchasable && comp.is_none_or(|cp| it.cost < cp.cost) {
+                    if it.feat & f != 0 && it.purchasable && comp.is_none_or(|cp| it.cost < cp.cost)
+                    {
                         comp = Some(it);
                     }
                 }
             }
             let comp = comp.unwrap_or(best);
             let cost = c.remaining_cost(comp.id, owned);
-            let mut adv = BuyAdvice { id: comp.id, name: comp.name.clone(), cost, target: best.name.clone(), label: label.into(), ..Default::default() };
+            let mut adv = BuyAdvice {
+                id: comp.id,
+                name: comp.name.clone(),
+                cost,
+                target: best.name.clone(),
+                label: label.into(),
+                ..Default::default()
+            };
             if cost > res.gold {
                 adv.short = cost - res.gold;
             }
@@ -658,11 +769,21 @@ struct Scored<'a> {
 }
 
 fn live_items(ids: &[i32]) -> Vec<LiveItem> {
-    ids.iter().map(|&id| LiveItem { item_id: id, count: 1, ..Default::default() }).collect()
+    ids.iter()
+        .map(|&id| LiveItem {
+            item_id: id,
+            count: 1,
+            ..Default::default()
+        })
+        .collect()
 }
 
 fn top_reasons(mut rs: Vec<Reason>, arch: Archetype) -> Vec<String> {
-    rs.sort_by(|a, b| b.gold.partial_cmp(&a.gold).unwrap_or(std::cmp::Ordering::Equal));
+    rs.sort_by(|a, b| {
+        b.gold
+            .partial_cmp(&a.gold)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut out: Vec<String> = Vec::new();
     for r in rs {
         if r.gold < 60.0 || out.contains(&r.label) {
@@ -698,7 +819,10 @@ impl Catalog {
                     && it.on_map(map_id)
                     && !(strict_ids && it.id >= 10000)
                     && !self.is_support_item(it.id)
-                    && !it.into.iter().any(|&n| self.item(n).is_some_and(|nx| nx.purchasable && nx.on_map(map_id)))
+                    && !it.into.iter().any(|&n| {
+                        self.item(n)
+                            .is_some_and(|nx| nx.purchasable && nx.on_map(map_id))
+                    })
             })
             .collect()
     }
@@ -731,7 +855,11 @@ impl Catalog {
             let mut cp = inv.clone();
             let before: i32 = cp.values().sum();
             let cost = c.remaining_cost_inv(id, &mut cp);
-            parts.push(Part { id, cost, consumed: before - cp.values().sum::<i32>() });
+            parts.push(Part {
+                id,
+                cost,
+                consumed: before - cp.values().sum::<i32>(),
+            });
             if let Some(it) = c.item(id) {
                 for &f in &it.from {
                     walk(c, f, inv, parts);
@@ -748,7 +876,13 @@ impl Catalog {
     }
 
     /// The best purchase toward target with the gold available now.
-    pub(crate) fn plan_buy(&self, target: &Item, owned: &[i32], gold: i32, free_slots: i32) -> Option<BuyAdvice> {
+    pub(crate) fn plan_buy(
+        &self,
+        target: &Item,
+        owned: &[i32],
+        gold: i32,
+        free_slots: i32,
+    ) -> Option<BuyAdvice> {
         let parts = self.missing_parts(target.id, owned);
         let whole = parts.first()?;
         let adv = |id: i32, cost: i32, label: &str| BuyAdvice {
@@ -760,7 +894,10 @@ impl Catalog {
             ..Default::default()
         };
         if whole.cost <= gold && free_slots - 1 + whole.consumed >= 0 {
-            return Some(BuyAdvice { complete: true, ..adv(target.id, whole.cost, "Buy now") });
+            return Some(BuyAdvice {
+                complete: true,
+                ..adv(target.id, whole.cost, "Buy now")
+            });
         }
         let mut best: Option<&Part> = None;
         let mut cheapest: Option<&Part> = None;
@@ -784,26 +921,45 @@ impl Catalog {
             return Some(adv(b.id, b.cost, "Buy now"));
         }
         if let Some(c) = cheapest {
-            return Some(BuyAdvice { short: c.cost - gold, ..adv(c.id, c.cost, "Next") });
+            return Some(BuyAdvice {
+                short: c.cost - gold,
+                ..adv(c.id, c.cost, "Next")
+            });
         }
         if slot_blocked || free_slots <= 0 {
-            return Some(BuyAdvice { note: "inventory full".into(), ..adv(target.id, whole.cost, "Next") });
+            return Some(BuyAdvice {
+                note: "inventory full".into(),
+                ..adv(target.id, whole.cost, "Next")
+            });
         }
-        Some(BuyAdvice { short: whole.cost - gold, ..adv(target.id, whole.cost, "Next") })
+        Some(BuyAdvice {
+            short: whole.cost - gold,
+            ..adv(target.id, whole.cost, "Next")
+        })
     }
 
     /// Computes the overlay content for the current game state.
     pub fn recommend(&self, g: &LiveGame, opt: &Options) -> Result {
-        let mut res = Result { game_time: g.game_data.game_time, ..Default::default() };
+        let mut res = Result {
+            game_time: g.game_data.game_time,
+            ..Default::default()
+        };
         let max_items = if opt.max_items == 0 { 3 } else { opt.max_items };
-        if matches!(g.game_data.game_mode.to_uppercase().as_str(), "CHERRY" | "TFT" | "STRAWBERRY") {
+        if matches!(
+            g.game_data.game_mode.to_uppercase().as_str(),
+            "CHERRY" | "TFT" | "STRAWBERRY"
+        ) {
             res.note = "This game mode isn't supported".into();
             return res;
         }
         // Spectating or watching a replay: there is no build of ours to advise on.
         let Some(me) = g.self_index() else { return res };
         let me_p = &g.all_players[me];
-        let map_id = if g.game_data.map_number == 0 { 11 } else { g.game_data.map_number };
+        let map_id = if g.game_data.map_number == 0 {
+            11
+        } else {
+            g.game_data.map_number
+        };
         res.supported = true;
         res.champ_id = me_p.champ_id().to_string();
         let ch = self.champion(&res.champ_id);
@@ -825,7 +981,9 @@ impl Catalog {
         let mut owned_set = HashSet::new();
         let mut support = me_p.position.eq_ignore_ascii_case("UTILITY");
         let pos = me_p.position.trim().to_uppercase();
-        if (pos.is_empty() || pos == "NONE") && ch.is_some_and(|c| c.tags.first().is_some_and(|t| t == "Support")) {
+        if (pos.is_empty() || pos == "NONE")
+            && ch.is_some_and(|c| c.tags.first().is_some_and(|t| t == "Support"))
+        {
             support = true; // support champions without a lane assignment (blind pick, customs)
         }
         let mut used = 0;
@@ -836,7 +994,9 @@ impl Catalog {
             if (0..=5).contains(&li.slot) {
                 used += 1;
             }
-            let Some(it) = self.item(li.item_id) else { continue };
+            let Some(it) = self.item(li.item_id) else {
+                continue;
+            };
             if it.consumable {
                 continue;
             }
@@ -929,8 +1089,16 @@ impl Catalog {
         cm[ST_AS] = 1.0 - 0.12 * ctx.enemy_anti_as;
         let cs = &ap.champion_stats;
         if arch.defensive() && cs.max_health > 0.0 {
-            let m_a = clamp((0.1335 * cs.max_health / (100.0 + cs.armor)).sqrt(), 0.7, 1.5);
-            let m_m = clamp((0.1335 * cs.max_health / (100.0 + cs.magic_resist)).sqrt(), 0.7, 1.5);
+            let m_a = clamp(
+                (0.1335 * cs.max_health / (100.0 + cs.armor)).sqrt(),
+                0.7,
+                1.5,
+            );
+            let m_m = clamp(
+                (0.1335 * cs.max_health / (100.0 + cs.magic_resist)).sqrt(),
+                0.7,
+                1.5,
+            );
             cm[ST_ARMOR] *= m_a;
             cm[ST_MR] *= m_m;
             cm[ST_HP] *= clamp(1.0 / (m_a * m_m).sqrt(), 0.75, 1.35);
@@ -950,7 +1118,8 @@ impl Catalog {
         s.my_crit = crit.max(my_stats[ST_CRIT]);
         s.phys_off = cs.attack_damage.max(50.0) * 35.0;
         if arch == Marksman {
-            s.phys_off += s.my_crit * 40.0 * 0.8 + (cs.attack_speed - 0.65).max(0.0) * 100.0 * 25.0 * 0.6;
+            s.phys_off +=
+                s.my_crit * 40.0 * 0.8 + (cs.attack_speed - 0.65).max(0.0) * 100.0 * 25.0 * 0.6;
         } else {
             s.phys_off += 250.0 + 45.0 * lvl;
         }
@@ -972,9 +1141,15 @@ impl Catalog {
             (F_ANTI_ATTACK_SPEED, clamp(ctx.auto_phys * 1.4, 0.0, 1.2)),
             (F_ANTI_AUTO, clamp(ctx.auto_phys * 1.6, 0.0, 1.2)),
             (F_STASIS, clamp(ctx.burst * 1.5, 0.0, 1.2)),
-            (F_SPELL_SHIELD, clamp((ctx.burst_magic * 1.8).max(ctx.cc * 0.8), 0.0, 1.2)),
+            (
+                F_SPELL_SHIELD,
+                clamp((ctx.burst_magic * 1.8).max(ctx.cc * 0.8), 0.0, 1.2),
+            ),
             (F_LIFELINE, clamp(ctx.burst * 1.3, 0.0, 1.2)),
-            (F_CLEANSE, clamp(ctx.suppress.max((ctx.cc - 0.35) * 1.2), 0.0, 1.2)),
+            (
+                F_CLEANSE,
+                clamp(ctx.suppress.max((ctx.cc - 0.35) * 1.2), 0.0, 1.2),
+            ),
             (F_TANK_BUST, clamp(ctx.tank * 1.3, 0.0, 1.2)),
             (F_ARMOR_SHRED, clamp(ctx.tank * 1.3, 0.0, 1.2)),
             (F_MR_SHRED, clamp(ctx.tank * 1.3, 0.0, 1.2)),
@@ -1011,14 +1186,21 @@ impl Catalog {
             }
             // A component the item is built from gets used up, so owning Tear
             // doesn't block Manamune or Whispering Circlet.
-            let clash = super::features::unique_groups(it)
-                .iter()
-                .any(|g| owned_groups.get(g).is_some_and(|os| os.iter().any(|&o| !self.builds_from(it, o))));
+            let clash = super::features::unique_groups(it).iter().any(|g| {
+                owned_groups
+                    .get(g)
+                    .is_some_and(|os| os.iter().any(|&o| !self.builds_from(it, o)))
+            });
             if clash {
                 continue;
             }
             let (v, rs) = s.score(it);
-            all.push(Scored { it, value: v, score: v / it.cost as f64, reasons: rs });
+            all.push(Scored {
+                it,
+                value: v,
+                score: v / it.cost as f64,
+                reasons: rs,
+            });
         }
         s.meta_floor(&mut all);
         s.pin_core(&mut all);
@@ -1035,20 +1217,24 @@ impl Catalog {
             }
         };
         all.sort_by(|a, b| {
-            group(a.it.id)
-                .cmp(&group(b.it.id))
-                .then_with(|| {
-                    if a.score == b.score {
-                        a.it.id.cmp(&b.it.id)
-                    } else {
-                        b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal)
-                    }
-                })
+            group(a.it.id).cmp(&group(b.it.id)).then_with(|| {
+                if a.score == b.score {
+                    a.it.id.cmp(&b.it.id)
+                } else {
+                    b.score
+                        .partial_cmp(&a.score)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                }
+            })
         });
         // With OP.GG's build order, the last line is kept for the best item
         // outside it: shown, as an afterthought (often a counter for this
         // enemy team).
-        let meta_lines = if s.meta.is_some_and(|m| !m.slot.is_empty()) && max_items >= 2 { max_items - 1 } else { max_items };
+        let meta_lines = if s.meta.is_some_and(|m| !m.slot.is_empty()) && max_items >= 2 {
+            max_items - 1
+        } else {
+            max_items
+        };
         let mut picked_groups: HashSet<&str> = HashSet::new();
         let mut take = |sc: &mut Scored, res: &mut Result| {
             let groups = super::features::unique_groups(sc.it);
@@ -1093,10 +1279,12 @@ impl Catalog {
                 take(sc, &mut res);
             }
         }
-        drop(take);
 
         // Boots.
-        if !has_boots && res.champ_id != "Cassiopeia" && (ctx.game_minutes >= 5.0 || res.level >= 5 || !res.completed.is_empty()) {
+        if !has_boots
+            && res.champ_id != "Cassiopeia"
+            && (ctx.game_minutes >= 5.0 || res.level >= 5 || !res.completed.is_empty())
+        {
             let mut best: Option<(&Item, f64, Vec<Reason>)> = None;
             for it in self.boots_for(map_id) {
                 let (v, rs) = s.score(it);

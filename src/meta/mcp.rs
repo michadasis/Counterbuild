@@ -32,7 +32,9 @@ fn rpc_error(e: &Value) -> String {
 
 impl McpClient {
     fn timeout(&self) -> Duration {
-        self.deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))
+        self.deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(1))
     }
 
     fn post(&self, payload: &Value) -> Result<ureq::http::Response<ureq::Body>, String> {
@@ -49,7 +51,11 @@ impl McpClient {
             req = req.header("MCP-Protocol-Version", &self.proto);
         }
         let t = self.timeout().min(Duration::from_secs(15));
-        req.config().timeout_global(Some(t)).build().send(payload.to_string().as_bytes()).map_err(|e| e.to_string())
+        req.config()
+            .timeout_global(Some(t))
+            .build()
+            .send(payload.to_string().as_bytes())
+            .map_err(|e| e.to_string())
     }
 
     /// Sends a request and waits for its response.
@@ -61,12 +67,21 @@ impl McpClient {
             payload["params"] = p;
         }
         let mut resp = self.post(&payload)?;
-        if let Some(sid) = resp.headers().get("Mcp-Session-Id").and_then(|v| v.to_str().ok()).filter(|s| !s.is_empty()) {
+        if let Some(sid) = resp
+            .headers()
+            .get("Mcp-Session-Id")
+            .and_then(|v| v.to_str().ok())
+            .filter(|s| !s.is_empty())
+        {
             self.session = sid.to_string();
         }
         if resp.status() != 200 {
             let b = body(&mut resp, 2048).unwrap_or_default();
-            return Err(format!("{method}: HTTP {} {}", resp.status().as_u16(), truncate(String::from_utf8_lossy(&b).trim(), 300)));
+            return Err(format!(
+                "{method}: HTTP {} {}",
+                resp.status().as_u16(),
+                truncate(String::from_utf8_lossy(&b).trim(), 300)
+            ));
         }
         let sse = resp
             .headers()
@@ -74,7 +89,12 @@ impl McpClient {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|ct| ct.starts_with("text/event-stream"));
         let b = body(&mut resp, LIMIT).map_err(|e| format!("{method}: {e}"))?;
-        let msgs = if sse { read_sse(&b) } else { decode_messages(&b) }.map_err(|e| format!("{method}: {e}"))?;
+        let msgs = if sse {
+            read_sse(&b)
+        } else {
+            decode_messages(&b)
+        }
+        .map_err(|e| format!("{method}: {e}"))?;
         let want = id.to_string();
         for m in msgs {
             let mid = match m.get("id") {
@@ -105,11 +125,19 @@ impl McpClient {
         if self.session.is_empty() {
             return;
         }
-        let mut req = self.http.delete(&self.url).header("Mcp-Session-Id", &self.session).header("User-Agent", &self.agent);
+        let mut req = self
+            .http
+            .delete(&self.url)
+            .header("Mcp-Session-Id", &self.session)
+            .header("User-Agent", &self.agent);
         if !self.proto.is_empty() {
             req = req.header("MCP-Protocol-Version", &self.proto);
         }
-        let _ = req.config().timeout_global(Some(self.timeout().min(Duration::from_secs(5)))).build().call();
+        let _ = req
+            .config()
+            .timeout_global(Some(self.timeout().min(Duration::from_secs(5))))
+            .build()
+            .call();
     }
 }
 

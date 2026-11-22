@@ -87,7 +87,14 @@ pub(crate) fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 fn item_heal_bonus(it: &Item) -> f64 {
-    let keys = ["heal for", "restores health", "restore health", "heals you", "and heal", "restore 50% base health"];
+    let keys = [
+        "heal for",
+        "restores health",
+        "restore health",
+        "heals you",
+        "and heal",
+        "restore 50% base health",
+    ];
     if keys.iter().any(|k| it.text.contains(k)) {
         0.07
     } else {
@@ -116,11 +123,17 @@ impl Catalog {
         if id == ATLAS {
             return true;
         }
-        self.item(id).is_some_and(|it| it.from.iter().any(|&f| f == ATLAS || self.is_support_item(f)))
+        self.item(id).is_some_and(|it| {
+            it.from
+                .iter()
+                .any(|&f| f == ATLAS || self.is_support_item(f))
+        })
     }
 
     pub(crate) fn owns_feature(&self, items: &[LiveItem], f: Feature) -> bool {
-        items.iter().any(|li| self.item(li.item_id).is_some_and(|it| it.feat & f != 0))
+        items
+            .iter()
+            .any(|li| self.item(li.item_id).is_some_and(|it| it.feat & f != 0))
     }
 
     fn profile_enemy(&self, p: &LivePlayer) -> EnemyProfile {
@@ -148,7 +161,9 @@ impl Catalog {
         let (mut heal, mut shield) = (tr.heal, tr.shield);
         let (mut extra_heal, mut extra_shield) = (0.0, 0.0);
         for li in &p.items {
-            let Some(it) = self.item(li.item_id) else { continue };
+            let Some(it) = self.item(li.item_id) else {
+                continue;
+            };
             if it.consumable {
                 continue;
             }
@@ -173,7 +188,11 @@ impl Catalog {
 
         if let Some(ch) = ch {
             e.armor = growth(ch.stat("armor"), ch.stat("armorperlevel"), e.level);
-            e.mr = growth(ch.stat("spellblock"), ch.stat("spellblockperlevel"), e.level);
+            e.mr = growth(
+                ch.stat("spellblock"),
+                ch.stat("spellblockperlevel"),
+                e.level,
+            );
             e.hp = growth(ch.stat("hp"), ch.stat("hpperlevel"), e.level);
         } else {
             let l = (e.level - 1) as f64;
@@ -184,7 +203,10 @@ impl Catalog {
         e.hp += e.items[ST_HP];
 
         let it = &e.items;
-        let ad_g = it[ST_AD] * 35.0 + it[ST_LETHALITY] * 30.0 + it[ST_ARMOR_PEN] * 42.0 + it[ST_CRIT] * 40.0;
+        let ad_g = it[ST_AD] * 35.0
+            + it[ST_LETHALITY] * 30.0
+            + it[ST_ARMOR_PEN] * 42.0
+            + it[ST_CRIT] * 40.0;
         let ap_g = it[ST_AP] * 20.0 + it[ST_MAGIC_PEN] * 40.0 + it[ST_MAGIC_PEN_PCT] * 46.0;
         let def_g = it[ST_HP] * 2.67 + it[ST_ARMOR] * 20.0 + it[ST_MR] * 20.0;
         e.phys = tr.phys;
@@ -210,7 +232,10 @@ impl Catalog {
         let all = ad_g + ap_g + def_g;
         let off_share = if all > 0.0 { (ad_g + ap_g) / all } else { 0.5 };
         e.burst = tr.burst * (0.75 + 0.5 * off_share);
-        if matches!(ks, KS_ELECTROCUTE | KS_DARK_HARVEST | KS_HAIL_BLADES | KS_FIRST_STRIKE | KS_COMET) {
+        if matches!(
+            ks,
+            KS_ELECTROCUTE | KS_DARK_HARVEST | KS_HAIL_BLADES | KS_FIRST_STRIKE | KS_COMET
+        ) {
             e.burst += 0.1;
         }
         e.burst = clamp(e.burst, 0.0, 1.2);
@@ -221,7 +246,11 @@ impl Catalog {
         e.auto = clamp(e.auto, 0.0, 1.2);
         e.crit = clamp(it[ST_CRIT] / 100.0, 0.0, 1.0);
         let def_share = if all > 0.0 { def_g / all } else { 0.0 };
-        e.tank = clamp(0.55 * tr.tank + 0.6 * def_share + it[ST_HP] / 4000.0, 0.0, 1.2);
+        e.tank = clamp(
+            0.55 * tr.tank + 0.6 * def_share + it[ST_HP] / 4000.0,
+            0.0,
+            1.2,
+        );
         e.suppress = tr.suppress;
         e
     }
@@ -229,7 +258,10 @@ impl Catalog {
     /// Profiles every enemy and summarizes the team. me is the index of the
     /// player in g.all_players.
     pub fn build_context(&self, g: &LiveGame, me: usize) -> Context {
-        let mut ctx = Context { game_minutes: g.game_data.game_time / 60.0, ..Default::default() };
+        let mut ctx = Context {
+            game_minutes: g.game_data.game_time / 60.0,
+            ..Default::default()
+        };
         let my_team = &g.all_players[me].team;
         let mut lvl_sum = 0.0;
         for (i, p) in g.all_players.iter().enumerate() {
@@ -267,7 +299,8 @@ impl Catalog {
             }
             raw.push(r);
             raw_sum += r;
-            e.fed = (e.k >= 4 && e.k >= e.d + 3) || (e.item_gold >= 2500 && e.item_gold as f64 >= 1.4 * avg_gold);
+            e.fed = (e.k >= 4 && e.k >= e.d + 3)
+                || (e.item_gold >= 2500 && e.item_gold as f64 >= 1.4 * avg_gold);
         }
         let (mut dmg_w, mut phys_w) = (0.0, 0.0);
         for (i, e) in ctx.enemies.iter_mut().enumerate() {
@@ -301,16 +334,28 @@ impl Catalog {
         if dmg_w > 0.0 {
             ctx.phys = phys_w / dmg_w;
         }
-        ctx.enemies.sort_by(|a, b| b.threat.partial_cmp(&a.threat).unwrap_or(std::cmp::Ordering::Equal));
+        ctx.enemies.sort_by(|a, b| {
+            b.threat
+                .partial_cmp(&a.threat)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         ctx
     }
 }
 
 impl Context {
     /// Up to n enemy names with the highest value of f (at least min).
-    pub(crate) fn top_by(&self, n: usize, min: f64, f: impl Fn(&EnemyProfile) -> f64) -> Vec<String> {
-        let mut all: Vec<(String, f64)> =
-            self.enemies.iter().filter_map(|e| Some((e.name.clone(), f(e))).filter(|(_, v)| *v >= min)).collect();
+    pub(crate) fn top_by(
+        &self,
+        n: usize,
+        min: f64,
+        f: impl Fn(&EnemyProfile) -> f64,
+    ) -> Vec<String> {
+        let mut all: Vec<(String, f64)> = self
+            .enemies
+            .iter()
+            .filter_map(|e| Some((e.name.clone(), f(e))).filter(|(_, v)| *v >= min))
+            .collect();
         all.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         all.into_iter().take(n).map(|(n, _)| n).collect()
     }

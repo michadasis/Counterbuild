@@ -34,13 +34,18 @@ fn re(s: &str) -> Regex {
 }
 
 static RE_TANK_BUST: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"max health (magic|physical|true) damage|enemy's current health|current health as bonus|based on their bonus health|giant slayer")
+    re(
+        r"max health (magic|physical|true) damage|enemy's current health|current health as bonus|based on their bonus health|giant slayer",
+    )
 });
-static RE_ARMOR_RED: LazyLock<Regex> = LazyLock::new(|| re(r"reduc\w* (the target's |their )?armor"));
-static RE_MR_RED: LazyLock<Regex> =
-    LazyLock::new(|| re(r"reduc\w* (the target's |their )?magic resist|take \d+% more magic damage"));
+static RE_ARMOR_RED: LazyLock<Regex> =
+    LazyLock::new(|| re(r"reduc\w* (the target's |their )?armor"));
+static RE_MR_RED: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"reduc\w* (the target's |their )?magic resist|take \d+% more magic damage")
+});
 static RE_ALLY: LazyLock<Regex> = LazyLock::new(|| re(r"\b(ally|allies|allied)\b"));
-static RE_ANTI_CRIT: LazyLock<Regex> = LazyLock::new(|| re(r"(less|reduced) damage (taken )?from critical strikes"));
+static RE_ANTI_CRIT: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(less|reduced) damage (taken )?from critical strikes"));
 
 impl Item {
     pub(crate) fn has_passive(&self, name: &str) -> bool {
@@ -54,7 +59,10 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     if t.contains("wounds") {
         f |= F_ANTI_HEAL;
     }
-    if it.has_passive("shield reaver") || t.contains("reduces shields") || t.contains("reduce shields") {
+    if it.has_passive("shield reaver")
+        || t.contains("reduces shields")
+        || t.contains("reduce shields")
+    {
         f |= F_ANTI_SHIELD;
     }
     if RE_ANTI_CRIT.is_match(t) {
@@ -63,7 +71,10 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     if t.contains("attack speed of nearby") || t.contains("reduce the attack speed") {
         f |= F_ANTI_ATTACK_SPEED;
     }
-    if t.contains("struck by an attack") || t.contains("damage from attacks") || f & (F_ANTI_ATTACK_SPEED | F_ANTI_CRIT) != 0 {
+    if t.contains("struck by an attack")
+        || t.contains("damage from attacks")
+        || f & (F_ANTI_ATTACK_SPEED | F_ANTI_CRIT) != 0
+    {
         f |= F_ANTI_AUTO;
     }
     if it.has_passive("time stop") {
@@ -93,7 +104,10 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     if RE_MR_RED.is_match(t) {
         f |= F_MR_SHRED;
     }
-    if it.has_passive("magebane") || it.has_passive("steadfast") || (it.has_passive("lifeline") && t.contains("magic damage shield")) {
+    if it.has_passive("magebane")
+        || it.has_passive("steadfast")
+        || (it.has_passive("lifeline") && t.contains("magic damage shield"))
+    {
         f |= F_MAGIC_DR;
     }
     if RE_ALLY.is_match(t) {

@@ -34,7 +34,14 @@ struct Entry {
 
 impl Entry {
     fn new(ids: Vec<i32>, group: &str, order: usize) -> Entry {
-        Entry { ids, pick: -1.0, play: -1.0, wr: -1.0, group: group.to_string(), order }
+        Entry {
+            ids,
+            pick: -1.0,
+            play: -1.0,
+            wr: -1.0,
+            group: group.to_string(),
+            order,
+        }
     }
 }
 
@@ -42,7 +49,9 @@ impl Entry {
 /// so is Bloodletter's Curse).
 fn skipped(group: &str) -> bool {
     let g = group.to_lowercase();
-    ["rune", "perk", "keystone", "shard", "stat_mod", "statmod"].iter().any(|s| g.contains(s))
+    ["rune", "perk", "keystone", "shard", "stat_mod", "statmod"]
+        .iter()
+        .any(|s| g.contains(s))
 }
 
 pub(crate) fn to_float(v: &Value) -> Option<f64> {
@@ -79,7 +88,9 @@ impl Walker<'_> {
     fn item_ids(&self, arr: &[Value]) -> Vec<i32> {
         let mut ids = Vec::new();
         for x in arr {
-            let Some(f) = to_float(x).filter(|f| *f == f.trunc()) else { return Vec::new() };
+            let Some(f) = to_float(x).filter(|f| *f == f.trunc()) else {
+                return Vec::new();
+            };
             let id = f as i32;
             if id < 1000 || self.cat.item(id).is_none() {
                 return Vec::new();
@@ -121,11 +132,21 @@ impl Walker<'_> {
                         for (k, val) in x {
                             let Some(f) = to_float(val) else { continue };
                             let kl = k.to_lowercase();
-                            if kl.contains("pick") && (kl.contains("rate") || kl == "pick" || kl == "pickrate") || kl == "pr" {
+                            if kl.contains("pick")
+                                && (kl.contains("rate") || kl == "pick" || kl == "pickrate")
+                                || kl == "pr"
+                            {
                                 e.pick = rate(f);
                             } else if matches!(
                                 kl.as_str(),
-                                "play" | "plays" | "games" | "count" | "total" | "matches" | "play_count" | "num_games"
+                                "play"
+                                    | "plays"
+                                    | "games"
+                                    | "count"
+                                    | "total"
+                                    | "matches"
+                                    | "play_count"
+                                    | "num_games"
                             ) {
                                 e.play = f;
                             } else if kl.contains("win") && kl.contains("rate") || kl == "wr" {
@@ -186,7 +207,18 @@ fn group_weight(group: &str) -> f64 {
     let g = group.to_lowercase();
     if g.contains("start") {
         0.3
-    } else if ["last", "late", "situational", "fourth", "fifth", "sixth", "option"].iter().any(|s| g.contains(s)) {
+    } else if [
+        "last",
+        "late",
+        "situational",
+        "fourth",
+        "fifth",
+        "sixth",
+        "option",
+    ]
+    .iter()
+    .any(|s| g.contains(s))
+    {
         0.65
     } else {
         1.0
@@ -199,7 +231,8 @@ fn group_weight(group: &str) -> f64 {
 /// score.
 fn finish(cat: &Catalog, entries: &[Entry], how: &str) -> Extracted {
     let mut pop: HashMap<i32, f64> = HashMap::new();
-    let (mut wr_sum, mut wr_w): (HashMap<i32, f64>, HashMap<i32, f64>) = (HashMap::new(), HashMap::new());
+    let (mut wr_sum, mut wr_w): (HashMap<i32, f64>, HashMap<i32, f64>) =
+        (HashMap::new(), HashMap::new());
     let mut by_group: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
     for e in entries {
         by_group.entry(&e.group).or_default().push(e);
@@ -240,7 +273,11 @@ fn finish(cat: &Catalog, entries: &[Entry], how: &str) -> Extracted {
             }
         }
     }
-    let mut out = Extracted { entries: entries.len(), how: how.into(), ..Default::default() };
+    let mut out = Extracted {
+        entries: entries.len(),
+        how: how.into(),
+        ..Default::default()
+    };
     for (id, p) in pop {
         if p < 0.05 {
             continue;
@@ -253,14 +290,17 @@ fn finish(cat: &Catalog, entries: &[Entry], how: &str) -> Extracted {
     out
 }
 
-static RE_ID_ARRAY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\s*(\d{4,6}(?:\s*,\s*\d{4,6})*)\s*\]").unwrap());
+static RE_ID_ARRAY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\s*(\d{4,6}(?:\s*,\s*\d{4,6})*)\s*\]").unwrap());
 
 /// Handles responses that are not plain JSON.
 fn extract_text(cat: &Catalog, text: &str) -> Extracted {
     // JSON embedded in prose or a code block.
     if let (Some(i), Some(j)) = (text.find('{'), text.rfind('}')) {
         if j > i {
-            if let Some(mut ex) = extract_json(cat, text[i..=j].as_bytes()).filter(|ex| !ex.pop.is_empty()) {
+            if let Some(mut ex) =
+                extract_json(cat, &text.as_bytes()[i..=j]).filter(|ex| !ex.pop.is_empty())
+            {
                 ex.how = "embedded json".into();
                 return ex;
             }
@@ -307,7 +347,11 @@ fn extract_text(cat: &Catalog, text: &str) -> Extracted {
         }
     }
     hits.sort_by_key(|h| h.1);
-    let entries: Vec<Entry> = hits.iter().enumerate().map(|(n, h)| Entry::new(vec![h.0], "names", n)).collect();
+    let entries: Vec<Entry> = hits
+        .iter()
+        .enumerate()
+        .map(|(n, h)| Entry::new(vec![h.0], "names", n))
+        .collect();
     finish(cat, &entries, "item names")
 }
 
@@ -318,7 +362,11 @@ fn extract_json(cat: &Catalog, b: &[u8]) -> Option<Extracted> {
 
 /// Reads item popularity and build slots from a decoded answer.
 fn extract_tree(cat: &Catalog, v: &Value, how: &str) -> Extracted {
-    let mut w = Walker { cat, entries: Vec::new(), orders: HashMap::new() };
+    let mut w = Walker {
+        cat,
+        entries: Vec::new(),
+        orders: HashMap::new(),
+    };
     w.walk(v, "");
     let mut ex = finish(cat, &w.entries, how);
     ex.slot = slots_from(cat, v);
@@ -336,7 +384,14 @@ fn as_list(v: Option<&Value>) -> Vec<&Value> {
 
 fn entry_ids(e: &Value) -> Vec<i32> {
     for k in ["ids", "item_ids", "items"] {
-        let ids: Vec<i32> = e.get(k).and_then(Value::as_array).into_iter().flatten().filter_map(to_float).map(|f| f as i32).collect();
+        let ids: Vec<i32> = e
+            .get(k)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(to_float)
+            .map(|f| f as i32)
+            .collect();
         if !ids.is_empty() {
             return ids;
         }
@@ -357,7 +412,9 @@ fn entry_pick(e: &Value) -> f64 {
 /// (item 1, 2, 3) and the 4th/5th/6th item lists, weighted by how often each
 /// option is picked. Only completed items count; boots don't take a slot.
 fn slots_from(cat: &Catalog, v: &Value) -> HashMap<i32, f64> {
-    let Some(data) = v.get("data").filter(|d| d.is_object()) else { return HashMap::new() };
+    let Some(data) = v.get("data").filter(|d| d.is_object()) else {
+        return HashMap::new();
+    };
     let mut sum: HashMap<i32, f64> = HashMap::new();
     let mut wt: HashMap<i32, f64> = HashMap::new();
     let mut add = |id: i32, slot: f64, w: f64| {
@@ -366,7 +423,10 @@ fn slots_from(cat: &Catalog, v: &Value) -> HashMap<i32, f64> {
     };
     // Items that can't be bought can't be suggested, so they don't hold a
     // slot either; transformations count as the item they grow out of.
-    let completed = |id: i32| cat.item(id).is_some_and(|it| it.purchasable && !it.boots && it.cost >= 2000);
+    let completed = |id: i32| {
+        cat.item(id)
+            .is_some_and(|it| it.purchasable && !it.boots && it.cost >= 2000)
+    };
     for e in as_list(data.get("core_items")) {
         // The core build order is the strongest signal, so it outweighs the
         // later lists an item also shows up in.
@@ -381,7 +441,11 @@ fn slots_from(cat: &Catalog, v: &Value) -> HashMap<i32, f64> {
             }
         }
     }
-    for (slot, key) in [(4.0, "fourth_items"), (5.0, "fifth_items"), (6.0, "sixth_items")] {
+    for (slot, key) in [
+        (4.0, "fourth_items"),
+        (5.0, "fifth_items"),
+        (6.0, "sixth_items"),
+    ] {
         for e in as_list(data.get(key)) {
             let mut w = entry_pick(e);
             if w <= 0.0 {
@@ -408,7 +472,10 @@ pub(crate) fn result_text(raw: &Value) -> (String, bool) {
         .filter_map(|c| c.get("text").and_then(Value::as_str))
         .filter(|t| !t.is_empty())
         .collect();
-    (texts.join("\n"), raw.get("isError").and_then(Value::as_bool).unwrap_or(false))
+    (
+        texts.join("\n"),
+        raw.get("isError").and_then(Value::as_bool).unwrap_or(false),
+    )
 }
 
 /// Pulls item popularity out of a tools/call result, with the result text

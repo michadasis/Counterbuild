@@ -39,8 +39,14 @@ const SAME_GAME_SLACK: i64 = 120;
 
 impl History {
     pub fn load(path: &Path) -> History {
-        let d = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Data>(&b).ok()).unwrap_or_default();
-        History { path: path.into(), st: Mutex::new((d, false)) }
+        let d = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Data>(&b).ok())
+            .unwrap_or_default();
+        History {
+            path: path.into(),
+            st: Mutex::new((d, false)),
+        }
     }
 
     /// Records newly completed items for a game on champ that started at
@@ -65,7 +71,11 @@ impl History {
                 continue;
             }
             h.last_game.seen.push(id);
-            *h.champs.entry(champ.into()).or_default().entry(id).or_insert(0) += 1;
+            *h.champs
+                .entry(champ.into())
+                .or_default()
+                .entry(id)
+                .or_insert(0) += 1;
             *dirty = true;
         }
     }
@@ -84,7 +94,11 @@ impl History {
     /// How many times id was counted on champ.
     pub fn count(&self, champ: &str, id: i32) -> i32 {
         let g = self.st.lock().unwrap_or_else(|e| e.into_inner());
-        g.0.champs.get(champ).and_then(|m| m.get(&id)).copied().unwrap_or(0)
+        g.0.champs
+            .get(champ)
+            .and_then(|m| m.get(&id))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Writes the file if anything changed.
@@ -93,7 +107,9 @@ impl History {
         if !g.1 || self.path.as_os_str().is_empty() {
             return;
         }
-        let Ok(b) = serde_json::to_vec(&g.0) else { return };
+        let Ok(b) = serde_json::to_vec(&g.0) else {
+            return;
+        };
         if let Some(d) = self.path.parent() {
             let _ = std::fs::create_dir_all(d);
         }

@@ -24,8 +24,15 @@ pub(crate) fn parse_repr(s: &str) -> Option<Value> {
     for line in s.split('\n') {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix("class ") {
-            let Some((name, fields)) = rest.split_once(':') else { continue };
-            let fs = fields.split(',').map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect();
+            let Some((name, fields)) = rest.split_once(':') else {
+                continue;
+            };
+            let fs = fields
+                .split(',')
+                .map(str::trim)
+                .filter(|f| !f.is_empty())
+                .map(String::from)
+                .collect();
             classes.insert(name.trim().to_string(), fs);
             continue;
         }
@@ -36,7 +43,12 @@ pub(crate) fn parse_repr(s: &str) -> Option<Value> {
     if classes.is_empty() || body.is_empty() {
         return None;
     }
-    let mut p = Parser { s: body.as_bytes(), i: 0, classes: &classes, err: false };
+    let mut p = Parser {
+        s: body.as_bytes(),
+        i: 0,
+        classes: &classes,
+        err: false,
+    };
     let v = p.value();
     if p.err || !v.is_object() {
         return None;

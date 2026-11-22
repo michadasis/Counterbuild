@@ -21,11 +21,19 @@ pub struct Resp {
 
 impl Resp {
     pub fn ok(content_type: &str, body: impl Into<Vec<u8>>) -> Resp {
-        Resp { status: 200, headers: vec![("Content-Type".into(), content_type.into())], body: body.into() }
+        Resp {
+            status: 200,
+            headers: vec![("Content-Type".into(), content_type.into())],
+            body: body.into(),
+        }
     }
 
     pub fn status(status: u16) -> Resp {
-        Resp { status, headers: Vec::new(), body: Vec::new() }
+        Resp {
+            status,
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
     }
 
     pub fn header(mut self, k: &str, v: &str) -> Resp {
@@ -51,7 +59,10 @@ pub fn serve(handler: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> String {
                         return;
                     }
                     let mut parts = line.split_whitespace();
-                    let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
+                    let (method, path) = (
+                        parts.next().unwrap_or("").to_string(),
+                        parts.next().unwrap_or("").to_string(),
+                    );
                     let mut headers = HashMap::new();
                     loop {
                         let mut h = String::new();
@@ -66,13 +77,25 @@ pub fn serve(handler: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> String {
                             headers.insert(k.trim().to_lowercase(), v.trim().to_string());
                         }
                     }
-                    let n: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+                    let n: usize = headers
+                        .get("content-length")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
                     let mut body = vec![0; n];
                     if r.read_exact(&mut body).is_err() {
                         return;
                     }
-                    let resp = handler(&Req { method, path, headers, body });
-                    let mut out = format!("HTTP/1.1 {} X\r\nContent-Length: {}\r\n", resp.status, resp.body.len());
+                    let resp = handler(&Req {
+                        method,
+                        path,
+                        headers,
+                        body,
+                    });
+                    let mut out = format!(
+                        "HTTP/1.1 {} X\r\nContent-Length: {}\r\n",
+                        resp.status,
+                        resp.body.len()
+                    );
                     for (k, v) in &resp.headers {
                         out += &format!("{k}: {v}\r\n");
                     }
@@ -92,7 +115,11 @@ pub fn serve(handler: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> String {
 pub fn temp_dir() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    let d = std::env::temp_dir().join(format!("counterbuild-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+    let d = std::env::temp_dir().join(format!(
+        "counterbuild-test-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
