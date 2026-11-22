@@ -1211,6 +1211,13 @@ impl Catalog {
                 *i *= def_k;
             }
         }
+        // Tanks are built to take burst with health and resistances; a low
+        // health shield is a carry's answer to it.
+        if matches!(arch, Tank | TankSupport) {
+            if let Some(i) = s.ints.get_mut(&F_LIFELINE) {
+                *i *= 0.5;
+            }
+        }
         if arch.support() {
             s.ints.insert(F_TEAM_UTILITY, 1.0);
             s.ints.insert(F_ALLY_CLEANSE, clamp(ctx.cc, 0.3, 1.0));
