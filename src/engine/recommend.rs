@@ -138,6 +138,7 @@ struct Scorer<'a> {
     my_crit: f64,
     my_ap: f64,
     base_ad: f64,
+    melee: bool,
     my_leth: f64,
     my_ar_pct: f64,
     my_m_pen: f64,
@@ -448,7 +449,7 @@ impl Scorer<'_> {
                 ));
             }
         }
-        if ex.dmg_amp > 0.0 {
+        if ex.dmg_amp > 0.0 && !(ex.ranged_amp && self.melee) {
             value += ex.dmg_amp * ex.dmg_amp_k * self.offense() * fit;
         }
         if ex.tank_amp > 0.0 {
@@ -1067,6 +1068,7 @@ impl Catalog {
             my_crit: 0.0,
             my_ap: 0.0,
             base_ad,
+            melee: ch.is_some_and(|c| c.melee),
             my_leth,
             my_ar_pct: 1.0 - my_ar_keep,
             my_m_pen,

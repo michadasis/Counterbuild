@@ -256,6 +256,10 @@ fn item_parsing() {
         0.45,
         "Sterak's bonus AD"
     );
+    assert!(
+        c.item(2523).unwrap().ex.ranged_amp,
+        "Hexoptics distance bonus"
+    );
 }
 
 #[test]
@@ -604,6 +608,29 @@ fn tank_skips_steraks() {
         },
     );
     assert!(!has_pick(&r, "Sterak's Gage"), "{:?}", names(&r));
+}
+
+#[test]
+fn melee_skips_hexoptics() {
+    let r = CAT.recommend(
+        &with_stats(
+            &CAT,
+            mk_game(
+                pl("Yasuo", "ORDER", 13)
+                    .pos("MIDDLE")
+                    .items(&[3006, 3032, 3031]),
+                1500.0,
+                24.0,
+                &level1_enemies(),
+            ),
+        ),
+        &Options {
+            max_items: 6,
+            ..Default::default()
+        },
+    );
+    assert_eq!(r.archetype, "Marksman");
+    assert!(!has_pick(&r, "Hexoptics C44"), "{:?}", names(&r));
 }
 
 fn level1_enemies() -> Vec<Pl> {

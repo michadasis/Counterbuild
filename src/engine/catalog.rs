@@ -151,6 +151,9 @@ pub struct Extras {
     pub magic_amp: f64,
     /// Sterak's: bonus AD as a share of base AD.
     pub base_ad_amp: f64,
+    /// Hexoptics: the damage bonus grows with distance, so melee champions
+    /// don't get it.
+    pub ranged_amp: bool,
 }
 
 struct Res {
@@ -232,6 +235,7 @@ fn parse_extras(t: &str) -> Extras {
         (e.dmg_amp, e.dmg_amp_k) = (up_to / 100.0, 0.7);
     } else if range > 0.0 {
         (e.dmg_amp, e.dmg_amp_k) = (range / 100.0, 0.6);
+        e.ranged_amp = t.contains("how far away");
     } else if let Some((a, n)) = pair(&r.stack_amp, "(stacks ", t) {
         (e.dmg_amp, e.dmg_amp_k) = (a * n / 100.0, 0.55);
     } else if low_hp > 0.0 {
