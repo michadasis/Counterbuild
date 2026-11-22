@@ -64,6 +64,18 @@ impl Archetype {
         matches!(self, Enchanter | TankSupport)
     }
 
+    /// The share of item gold this kind of build usually puts into health and
+    /// resistances, or None for builds that are mostly defense anyway.
+    pub(crate) fn defense_share(self) -> Option<f64> {
+        match self {
+            Tank | TankSupport | Enchanter => None,
+            AdBruiser => Some(0.5),
+            ApBruiser => Some(0.45),
+            AdOnHit | ApOnHit => Some(0.3),
+            _ => Some(0.2),
+        }
+    }
+
     /// How useful each stat is for this archetype (0..1).
     pub(crate) fn weights(self) -> Stats {
         match self {
@@ -331,7 +343,9 @@ pub(crate) fn pick_archetype(
             phys = phys.max(0.65);
         }
     }
-    let tankish = def_g > 2500.0 && def_g > 1.8 * (ad_g + ap_g);
+    // Clearly building tank: a bruiser with one armor item and a hybrid item
+    // (Black Cleaver, Stridebreaker) is still a bruiser.
+    let tankish = def_g > 3500.0 && def_g > 2.2 * (ad_g + ap_g);
     let primary = tags.first().map(String::as_str).unwrap_or("");
     let melee = ch.is_none_or(|c| c.melee);
     let mut a = if support {

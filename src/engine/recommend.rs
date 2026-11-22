@@ -1120,6 +1120,30 @@ impl Catalog {
             cm[ST_ARMOR] *= k;
             cm[ST_MR] *= k;
         }
+        // Damage and toughness multiply: once a build has more defense than
+        // usual for its kind, more of it is worth less than damage. Keeps a
+        // bruiser from going full tank against an AD team.
+        let mut def_k = 1.0;
+        if let Some(target) = arch.defense_share() {
+            let gold = |ks: &[Stat]| ks.iter().map(|&k| my_stats[k] * STAT_GOLD[k]).sum::<f64>();
+            let off = gold(&[
+                ST_AD,
+                ST_AP,
+                ST_AS,
+                ST_CRIT,
+                ST_LETHALITY,
+                ST_ARMOR_PEN,
+                ST_MAGIC_PEN,
+                ST_MAGIC_PEN_PCT,
+            ]);
+            let def = gold(&[ST_HP, ST_ARMOR, ST_MR]);
+            if off + def >= 2500.0 {
+                def_k = clamp(1.0 - 2.0 * (def / (off + def) - target), 0.45, 1.0);
+            }
+            cm[ST_HP] *= def_k;
+            cm[ST_ARMOR] *= def_k;
+            cm[ST_MR] *= def_k;
+        }
         // Offensive budget used to value penetration.
         let lvl = res.level as f64;
         let mut crit = cs.crit_chance;
@@ -1178,6 +1202,12 @@ impl Catalog {
                 s.ints.insert(F_ON_HIT, 0.25);
             }
             _ => {}
+        }
+        // Counters that only make you tankier lose value with the rest of defense.
+        for f in [F_ANTI_CRIT, F_ANTI_ATTACK_SPEED, F_ANTI_AUTO, F_MAGIC_DR] {
+            if let Some(i) = s.ints.get_mut(&f) {
+                *i *= def_k;
+            }
         }
         if arch.support() {
             s.ints.insert(F_TEAM_UTILITY, 1.0);

@@ -544,6 +544,41 @@ fn bruiser_vs_ap() {
     );
 }
 
+fn ad_team(level: i32) -> Vec<Pl> {
+    vec![
+        pl("Zed", "CHAOS", level).kd(4, 2).items(&[3142, 6698]),
+        pl("Darius", "CHAOS", level).items(&[3071, 3053]),
+        pl("LeeSin", "CHAOS", level).items(&[6692]).smite(),
+        pl("Jinx", "CHAOS", level).items(&[3032, 3031]),
+        pl("Pyke", "CHAOS", level).pos("UTILITY").items(&[3142]),
+    ]
+}
+
+#[test]
+fn bruiser_keeps_damage_vs_ad_team() {
+    // Steelcaps, Frozen Heart and Black Cleaver: tanky already, so the next
+    // item should bring damage, not a third armor item.
+    let g = with_stats(
+        &CAT,
+        mk_game(
+            pl("Darius", "ORDER", 13)
+                .pos("TOP")
+                .items(&[3047, 3110, 3071]),
+            1500.0,
+            24.0,
+            &ad_team(13),
+        ),
+    );
+    let r = rec(&g);
+    assert_eq!(r.archetype, "AD Bruiser");
+    let top = CAT.item(r.picks[0].id).unwrap();
+    assert!(
+        top.stats[ST_AD] > 0.0 || top.ex.base_ad_amp > 0.0,
+        "{:?}",
+        names(&r)
+    );
+}
+
 #[test]
 fn tank_skips_steraks() {
     let g = with_stats(
