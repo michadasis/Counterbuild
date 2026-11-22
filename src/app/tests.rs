@@ -274,3 +274,29 @@ fn run_stops_and_saves() {
         "expected a frame per poll and one for the wake, got {n}"
     );
 }
+
+#[test]
+fn panel_stays_through_a_failed_poll() {
+    use std::sync::atomic::AtomicUsize;
+    let n = Arc::new(AtomicUsize::new(0));
+    let n2 = n.clone();
+    // Every second request fails, like a connection the game just closed.
+    let url = serve(move |_| {
+        if n2.fetch_add(1, Ordering::SeqCst) % 2 == 1 {
+            Resp::status(500)
+        } else {
+            Resp::ok("application/json", live_json())
+        }
+    });
+    let dir = temp_dir();
+    setup_data(&dir);
+    let (mut cfg, _) = Config::load(&dir.join("config.json"));
+    cfg.live_url = url;
+    cfg.data_url = "http://127.0.0.1:1".into();
+    cfg.meta_source = "off".into();
+    let a = App::new(cfg, &dir, &[], None);
+    a.data.refresh();
+    for i in 0..4 {
+        assert!(a.step().show, "panel gone on poll {i}");
+    }
+}

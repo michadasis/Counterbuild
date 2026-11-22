@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
@@ -34,6 +34,9 @@ use self::sys::*;
 const RUN_NAME: &str = "Counterbuild";
 const WM_APP_FRAME: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
+
+/// How long the game must be out of focus before the panel hides.
+const UNFOCUSED_HIDE: Duration = Duration::from_millis(700);
 
 const SIZES: [(&str, f64); 4] = [
     ("Small", 0.85),
@@ -71,6 +74,7 @@ struct Ui {
     ticks: u64,
     hotkey: String,
     cfg_tried: Option<SystemTime>,
+    unfocused_since: Option<Instant>,
 }
 
 // The UI lives on the thread that runs the message loop. The value is
@@ -238,6 +242,7 @@ fn create(
             ticks: 0,
             hotkey: String::new(),
             cfg_tried: None,
+            unfocused_since: None,
         };
         u.add_tray();
         u.register_hotkey();
@@ -438,8 +443,17 @@ impl Ui {
             f.as_ref().is_some_and(|f| f.show && f.img.is_some()) && !self.user_hidden;
         if visible && cfg.hide_when_unfocused {
             let fg = unsafe { GetForegroundWindow() };
-            if game.is_none() || (Some(fg) != game && fg != self.overlay && fg != self.ctl) {
-                visible = false;
+            let focused =
+                game.is_some() && (Some(fg) == game || fg == self.overlay || fg == self.ctl);
+            if focused {
+                self.unfocused_since = None;
+            } else {
+                // Another window can take the focus for a moment (a
+                // notification, an app's overlay): only hide when it stays.
+                let since = *self.unfocused_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= UNFOCUSED_HIDE {
+                    visible = false;
+                }
             }
         }
         let Some(f) = f.filter(|_| visible) else {

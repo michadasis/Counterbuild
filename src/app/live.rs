@@ -37,7 +37,12 @@ impl Live {
 
     /// The raw allgamedata JSON, or an error when no game is running.
     pub fn fetch(&self) -> Result<Vec<u8>, String> {
-        let mut resp = self.http.get(&self.url).call().map_err(|e| e.to_string())?;
+        // The game closes idle connections; a request on one that was just
+        // closed fails, so try once more on a new one.
+        let mut resp = match self.http.get(&self.url).call() {
+            Ok(r) => r,
+            Err(_) => self.http.get(&self.url).call().map_err(|e| e.to_string())?,
+        };
         if resp.status() != 200 {
             let _ = crate::net::body(&mut resp, 1 << 20);
             return Err(format!("live client: HTTP {}", resp.status().as_u16()));

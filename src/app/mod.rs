@@ -43,6 +43,8 @@ struct LoopState {
     last_err: String,
     last_save: Option<Instant>,
     game_start: Option<SystemTime>,
+    /// The last panel shown in a game, and when.
+    last_frame: Option<(Frame, Instant)>,
 }
 
 #[derive(Default)]
@@ -55,6 +57,8 @@ struct AugState {
     scan_err: String,
     offer: Option<Vec<AugmentCard>>,
     offer_at: Option<Instant>,
+    /// The text last logged for an offer with an unread card.
+    logged: String,
 }
 
 pub struct App {
@@ -78,9 +82,13 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-const SCAN_IDLE: Duration = Duration::from_secs(3); // how often to look for augment cards in Mayhem
+const SCAN_IDLE: Duration = Duration::from_secs(1); // how often to look for augment cards in Mayhem
 const SCAN_OFFER: Duration = Duration::from_secs(1); // while cards are showing, to follow rerolls
 const OFFER_HOLD: Duration = Duration::from_millis(2500); // keep showing an offer this long after the last read
+/// The game's API sometimes fails a request or answers without the game for
+/// a moment (lag, a reconnect). The panel stays up this long through that
+/// instead of blinking out.
+const FRAME_HOLD: Duration = Duration::from_secs(4);
 
 impl App {
     /// Builds the app. dir is the data folder; font_dirs are searched for Segoe UI.
@@ -263,13 +271,22 @@ impl App {
         let b = match self.live.fetch() {
             Ok(b) => b,
             Err(_) => {
-                if lock(&self.lp).game_start.take().is_some() {
+                if let Some(f) = self.held_frame() {
+                    return f;
+                }
+                let mut lp = lock(&self.lp);
+                lp.last_frame = None;
+                if lp.game_start.take().is_some() {
+                    drop(lp);
                     self.hist.save();
                 }
                 return Frame::default();
             }
         };
         let Ok(g) = engine::parse_live_game(&b) else {
+            if let Some(f) = self.held_frame() {
+                return f;
+            }
             return Frame {
                 in_game: true,
                 ..Default::default()
@@ -364,11 +381,20 @@ impl App {
             }
         }
         let img = lock(&self.r).render(&res, Some(&DataIcons(&self.data)), &style);
-        Frame {
+        let f = Frame {
             img: Some(img),
             show: true,
             in_game: true,
-        }
+        };
+        lock(&self.lp).last_frame = Some((f.clone(), Instant::now()));
+        f
+    }
+
+    /// The last panel, while it is recent enough to bridge a failed poll.
+    fn held_frame(&self) -> Option<Frame> {
+        let lp = lock(&self.lp);
+        let (f, at) = lp.last_frame.as_ref()?;
+        (at.elapsed() < FRAME_HOLD).then(|| f.clone())
     }
 
     /// Starts a screen read when one is due and returns the augment cards
@@ -381,6 +407,28 @@ impl App {
         if st.lines_new {
             st.lines_new = false;
             if let Some(cards) = rate_cards(&st.lines, &augs) {
+                if cards.len() < 3 {
+                    // A card whose name wasn't read: log what OCR saw, so the
+                    // name can be matched next time.
+                    let text: Vec<String> = st
+                        .lines
+                        .iter()
+                        .map(|l| {
+                            l.iter()
+                                .map(|w| w.text.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .collect();
+                    let text = text.join(" | ");
+                    if text != st.logged {
+                        self.log(&format!(
+                            "augment cards: read {} of the names; text on screen: {text}",
+                            cards.len()
+                        ));
+                        st.logged = text;
+                    }
+                }
                 st.offer = Some(cards);
                 st.offer_at = Some(Instant::now());
             }

@@ -67,8 +67,10 @@ const MAX_WORD_GAP: f64 = 0.03;
 pub(crate) struct CardMatch {
     aug: Augment,
     x: f64,
-    /// Vertical center and height of the name.
+    /// Vertical center of the name's first and last line (the same for a
+    /// name on one line) and its text height.
     y: f64,
+    y_end: f64,
     h: f64,
     sim: f64,
 }
@@ -77,9 +79,32 @@ pub(crate) struct CardMatch {
 struct NormLine {
     words: Vec<String>,
     xs: Vec<f64>,
+    /// Right edge of each word.
+    xe: Vec<f64>,
     ys: Vec<f64>,
     hs: Vec<f64>,
     used: Vec<bool>,
+}
+
+impl NormLine {
+    fn free(&self) -> bool {
+        !self.used.iter().any(|&u| u)
+    }
+
+    fn height(&self) -> f64 {
+        self.hs.iter().fold(0.0, |m: f64, &h| m.max(h))
+    }
+
+    /// Whether b is the next line of a title that wraps onto two lines: just
+    /// below this one and overlapping it sideways (titles are centered on
+    /// their card).
+    fn wraps_to(&self, b: &NormLine) -> bool {
+        let h = self.height().max(b.height());
+        let dy = b.ys[0] - self.ys[0];
+        let (a0, a1) = (self.xs[0], self.xe[self.xe.len() - 1]);
+        let (b0, b1) = (b.xs[0], b.xe[b.xe.len() - 1]);
+        h > 0.0 && dy > 0.4 * h && dy < 2.2 * h && a0 < b1 && b0 < a1
+    }
 }
 
 /// Finds the augment names among the recognized lines.
@@ -116,6 +141,7 @@ pub(crate) fn match_cards(lines: &[OcrLine], augs: &[Augment]) -> Vec<CardMatch>
             for part in norm_words(&w.text) {
                 nl.words.push(part);
                 nl.xs.push(w.x);
+                nl.xe.push(w.x + w.w);
                 nl.ys.push(w.y);
                 nl.hs.push(w.h);
             }
@@ -150,18 +176,58 @@ pub(crate) fn match_cards(lines: &[OcrLine], augs: &[Augment]) -> Vec<CardMatch>
                 }
             }
         }
-        let Some(bl) = bl.filter(|_| best >= need) else {
+        if let Some(bl) = bl.filter(|_| best >= need) {
+            let nl = &mut nls[bl];
+            for u in &mut nl.used[bs..bs + bk] {
+                *u = true;
+            }
+            out.push(CardMatch {
+                aug: (*aug).clone(),
+                x: nl.xs[bs],
+                y: nl.ys[bs],
+                y_end: nl.ys[bs],
+                h: nl.hs[bs],
+                sim: best,
+            });
+            continue;
+        }
+        // A long name can wrap onto a second line of its card ("Weapon of" /
+        // "Destiny"): try two free lines, one under the other, as one title.
+        if words.len() < 2 {
+            continue;
+        }
+        let (mut best, mut pair) = (0.0, None);
+        for (i, a) in nls.iter().enumerate() {
+            if !a.free() || a.words.len() >= words.len() {
+                continue;
+            }
+            for (j, b) in nls.iter().enumerate() {
+                if i == j
+                    || !b.free()
+                    || a.words.len() + b.words.len() > words.len() + 1
+                    || !a.wraps_to(b)
+                {
+                    continue;
+                }
+                let sim = similarity(&(a.words.concat() + &b.words.concat()), flat);
+                if sim > best {
+                    (best, pair) = (sim, Some((i, j)));
+                }
+            }
+        }
+        let Some((i, j)) = pair.filter(|_| best >= need) else {
             continue;
         };
-        let nl = &mut nls[bl];
-        for u in &mut nl.used[bs..bs + bk] {
-            *u = true;
+        for k in [i, j] {
+            nls[k].used.fill(true);
         }
+        let (a, b) = (&nls[i], &nls[j]);
         out.push(CardMatch {
             aug: (*aug).clone(),
-            x: nl.xs[bs],
-            y: nl.ys[bs],
-            h: nl.hs[bs],
+            x: a.xs[0].min(b.xs[0]),
+            y: a.ys[0],
+            y_end: b.ys[0],
+            h: a.height().max(b.height()),
             sim: best,
         });
     }
@@ -175,12 +241,13 @@ pub fn rate_cards(lines: &[OcrLine], augs: &[Augment]) -> Option<Vec<AugmentCard
 }
 
 /// Whether two names sit on the same line of the screen.
+/// A title on two lines counts as on the row of either line.
 fn same_row(a: &CardMatch, b: &CardMatch) -> bool {
     let tol = 0.6 * a.h.max(b.h);
     if tol == 0.0 {
         return a.y == b.y; // no positions (tests)
     }
-    (a.y - b.y).abs() <= tol
+    a.y - tol <= b.y_end && b.y - tol <= a.y_end
 }
 
 /// Keeps the names on the row with the most of them. Card titles sit side by
@@ -617,5 +684,42 @@ mod tests {
                 && cards[1].name == "First-Aid Kit",
             "{cards:?}"
         );
+    }
+
+    /// Long names wrap onto a second line on their card.
+    #[test]
+    fn title_on_two_lines() {
+        let augs = vec![
+            aug(1, "Weapon of Destiny", 1, 9),
+            aug(2, "Tank Engine", 0, 2),
+            aug(3, "King Me", 4, 120),
+        ];
+        let at = |x: f64, y: f64, s: &[&str]| -> OcrLine {
+            words(x, s)
+                .into_iter()
+                .map(|w| OcrWord { y, h: 0.08, ..w })
+                .collect()
+        };
+        for second in [0.47, 0.50] {
+            let lines = [
+                at(0.10, 0.44, &["Tank", "Engine"]),
+                at(0.40, 0.40, &["Weapon", "of"]),
+                at(0.41, second, &["Destiny"]),
+                at(0.72, 0.44, &["King", "Me"]),
+            ];
+            assert_eq!(
+                verdicts(rate_cards(&lines, &augs)),
+                "[Tank Engine=Take Weapon of Destiny=Reroll King Me=Reroll]",
+                "second line at {second}"
+            );
+        }
+        // A line far below (description text) is not the rest of the title.
+        let lines = [
+            at(0.10, 0.44, &["Tank", "Engine"]),
+            at(0.40, 0.40, &["Weapon", "of"]),
+            at(0.41, 0.70, &["Destiny"]),
+        ];
+        let got = match_cards(&lines, &augs);
+        assert!(got.iter().all(|m| m.aug.id != 1), "{got:?}");
     }
 }
