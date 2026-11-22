@@ -119,8 +119,7 @@ fn over(dst: &mut Rgba, img: &Rgba, x: u32, y: u32) {
     }
 }
 
-/// Writes a preview PNG when PREVIEW_OUT is set, laid out like the Go
-/// version's preview so the two can be compared.
+/// Writes a preview PNG when PREVIEW_OUT is set.
 #[test]
 fn preview() {
     let Ok(out) = std::env::var("PREVIEW_OUT") else {
@@ -272,36 +271,21 @@ fn gold_format() {
 }
 
 #[test]
-fn scaler_matches_go() {
-    let Ok(out) = std::env::var("SCALE_OUT") else {
+fn render_speed() {
+    if std::env::var("BENCH").is_err() {
         return;
-    };
-    let src = Rgba::from_png(
-        &std::fs::read(format!(
-            "{}/testdata/mayhem_cards.png",
-            env!("CARGO_MANIFEST_DIR")
-        ))
-        .unwrap(),
-    )
-    .unwrap();
-    for w in [97u32, 301] {
-        let h = w * src.h / src.w;
-        let mine = scale_catmull_rom(&src, w, h);
-        let name = format!("{out}_{}.png", (b'a' + (w % 26) as u8) as char);
-        let go = Rgba::from_png(&std::fs::read(name).unwrap()).unwrap();
-        assert_eq!((go.w, go.h), (w, h));
-        let diff: Vec<i32> = mine
-            .pix
-            .iter()
-            .zip(&go.pix)
-            .map(|(a, b)| (*a as i32 - *b as i32).abs())
-            .collect();
-        let max = diff.iter().max().unwrap();
-        let mean = diff.iter().sum::<i32>() as f64 / diff.len() as f64;
-        eprintln!("width {w}: max diff {max}, mean {mean:.3}");
-        assert!(
-            mean < 1.0 && *max < 40,
-            "scaler differs from Go's: max {max}, mean {mean}"
-        );
     }
+    let mut r = Renderer::new(&[]);
+    let res = sample_result();
+    let st = Style {
+        scale: 1.0,
+        opacity: 0.94,
+        ..Default::default()
+    };
+    r.render(&res, None, &st);
+    let t = std::time::Instant::now();
+    for _ in 0..200 {
+        r.render(&res, None, &st);
+    }
+    eprintln!("render: {:?} per frame", t.elapsed() / 200);
 }

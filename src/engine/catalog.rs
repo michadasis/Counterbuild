@@ -167,8 +167,6 @@ struct Res {
     stats_block: Regex,
     stat_line: Regex,
     passive: Regex,
-    tag: Regex,
-    spaces: Regex,
 }
 
 static RES: LazyLock<Res> = LazyLock::new(|| {
@@ -193,8 +191,6 @@ static RES: LazyLock<Res> = LazyLock::new(|| {
         stats_block: r(r"(?s)<stats>(.*?)</stats>"),
         stat_line: r(r"<attention>\s*([0-9.]+)(%?)\s*</attention>\s*([^<]+)"),
         passive: r(r"<(?:passive|active)>([^<]+)</(?:passive|active)>"),
-        tag: r(r"<[^>]+>"),
-        spaces: r(r"\s+"),
     }
 });
 
@@ -202,43 +198,59 @@ fn pf(s: &str) -> f64 {
     s.parse().unwrap_or(0.0)
 }
 
-fn num(re: &Regex, s: &str, group: usize) -> f64 {
+/// The number in group of re's match in s. needle is text every match
+/// contains: checking for it first skips most regex searches, which made
+/// loading a patch several times slower.
+fn num(re: &Regex, needle: &str, s: &str, group: usize) -> f64 {
+    if !s.contains(needle) {
+        return 0.0;
+    }
     re.captures(s)
         .and_then(|m| m.get(group))
         .map_or(0.0, |m| pf(m.as_str()))
 }
 
-fn pair(re: &Regex, s: &str) -> Option<(f64, f64)> {
+fn pair(re: &Regex, needle: &str, s: &str) -> Option<(f64, f64)> {
+    if !s.contains(needle) {
+        return None;
+    }
     re.captures(s).map(|m| (pf(&m[1]), pf(&m[2])))
 }
 
 fn parse_extras(t: &str) -> Extras {
     let r = &*RES;
     let mut e = Extras {
-        ap_amp: num(&r.ap_amp, t, 1) / 100.0,
+        ap_amp: num(&r.ap_amp, "increases your total ability power by", t, 1) / 100.0,
         ..Default::default()
     };
-    let v = num(&r.amp_up_to, t, 1);
-    if v > 0.0 {
-        (e.dmg_amp, e.dmg_amp_k) = (v / 100.0, 0.7);
-    } else if num(&r.amp_range, t, 1) > 0.0 {
-        (e.dmg_amp, e.dmg_amp_k) = (num(&r.amp_range, t, 1) / 100.0, 0.6);
-    } else if let Some((a, n)) = pair(&r.stack_amp, t) {
+    let up_to = num(&r.amp_up_to, "% bonus damage, up to ", t, 1);
+    let range = num(&r.amp_range, "deal up to ", t, 1);
+    let low_hp = num(&r.low_hp_amp, "% increased damage", t, 1);
+    if up_to > 0.0 {
+        (e.dmg_amp, e.dmg_amp_k) = (up_to / 100.0, 0.7);
+    } else if range > 0.0 {
+        (e.dmg_amp, e.dmg_amp_k) = (range / 100.0, 0.6);
+    } else if let Some((a, n)) = pair(&r.stack_amp, "(stacks ", t) {
         (e.dmg_amp, e.dmg_amp_k) = (a * n / 100.0, 0.55);
-    } else if num(&r.low_hp_amp, t, 1) > 0.0 {
-        (e.dmg_amp, e.dmg_amp_k) = (num(&r.low_hp_amp, t, 1) / 100.0, 0.3);
+    } else if low_hp > 0.0 {
+        (e.dmg_amp, e.dmg_amp_k) = (low_hp / 100.0, 0.3);
     }
-    e.tank_amp = num(&r.giant, t, 1) / 100.0;
-    if let Some((a, n)) = pair(&r.armor_stk, t) {
+    e.tank_amp = num(&r.giant, "based on their bonus health", t, 1) / 100.0;
+    if let Some((a, n)) = pair(&r.armor_stk, "reduces the target's armor by ", t) {
         e.armor_shred = a * n / 100.0;
     }
-    if let Some((a, n)) = pair(&r.mr_stk, t) {
+    if let Some((a, n)) = pair(&r.mr_stk, "reduces their magic resist by ", t) {
         e.mr_shred = a * n / 100.0;
     }
-    e.magic_amp = num(&r.magic_amp, t, 1) / 100.0;
-    e.crit_bonus = num(&r.crit_perm, t, 1);
-    e.ult_ah = num(&r.ult_ah, t, 1);
-    e.basic_ah = num(&r.basic_ah, t, 1);
+    e.magic_amp = num(&r.magic_amp, "% more magic damage", t, 1) / 100.0;
+    e.crit_bonus = num(
+        &r.crit_perm,
+        "critical strike chance permanently up to ",
+        t,
+        1,
+    );
+    e.ult_ah = num(&r.ult_ah, " ultimate ability haste", t, 1);
+    e.basic_ah = num(&r.basic_ah, " basic ability haste", t, 1);
     e
 }
 
@@ -391,6 +403,47 @@ impl Catalog {
     }
 }
 
+/// s with every markup tag (what `<[^>]+>` matches) replaced by a space.
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('<') {
+        let after = &rest[i + 1..];
+        match after.find('>') {
+            Some(j) if j > 0 => {
+                out.push_str(&rest[..i]);
+                out.push(' ');
+                rest = &after[j + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=i]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// s with each run of whitespace (tab, newline, form feed,
+/// carriage return, space) replaced by one space.
+fn collapse_spaces(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_space = false;
+    for c in s.chars() {
+        if matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ') {
+            if !in_space {
+                out.push(' ');
+            }
+            in_space = true;
+        } else {
+            out.push(c);
+            in_space = false;
+        }
+    }
+    out
+}
+
 fn parse_item(id: i32, d: DdItem) -> Item {
     let r = &*RES;
     let mut it = Item {
@@ -435,11 +488,7 @@ fn parse_item(id: i32, d: DdItem) -> Item {
             it.passives.push(p);
         }
     }
-    let text = r
-        .tag
-        .replace_all(&desc.replace("<br>", " "), " ")
-        .into_owned();
-    let text = r.spaces.replace_all(&text, " ").to_lowercase();
+    let text = collapse_spaces(&strip_tags(&desc.replace("<br>", " "))).to_lowercase();
     // Collapse " ." left behind by removed markup so phrase patterns match.
     it.text = text.replace(" .", ".");
     it.ex = parse_extras(&it.text);

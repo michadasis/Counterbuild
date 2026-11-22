@@ -1,155 +1,14 @@
-use std::collections::HashMap;
 use std::sync::LazyLock;
-
-use serde::Deserialize;
-use serde_json::{json, Value};
 
 use super::*;
 
 pub(crate) fn testdata(name: &str) -> Vec<u8> {
-    let p = format!("{}/engine/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
+    let p = format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
 }
 
 pub(crate) static CAT: LazyLock<Catalog> =
     LazyLock::new(|| Catalog::load(&testdata("item.json"), &testdata("champion.json")).unwrap());
-
-#[derive(Deserialize)]
-struct RefScenario {
-    game: LiveGame,
-    opt: RefOptions,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RefOptions {
-    max_items: usize,
-    affinity: Option<HashMap<i32, f64>>,
-    core: Option<Vec<i32>>,
-    meta: Option<RefMeta>,
-}
-
-#[derive(Deserialize)]
-struct RefMeta {
-    pop: HashMap<i32, f64>,
-    wr: HashMap<i32, f64>,
-    slot: HashMap<i32, f64>,
-    source: String,
-}
-
-fn pick_json(p: &Pick) -> Value {
-    json!({"ID": p.id, "Name": p.name, "Cost": p.cost, "Remaining": p.remaining, "Value": p.value,
-        "Score": p.score, "Reasons": p.reasons})
-}
-
-fn buy_json(b: &BuyAdvice) -> Value {
-    json!({"ID": b.id, "Name": b.name, "Cost": b.cost, "Complete": b.complete, "Target": b.target,
-        "Short": b.short, "Label": b.label, "Note": b.note})
-}
-
-/// The result in the shape Go's encoding/json gives the Go engine's Result.
-fn go_json(r: &Result) -> Value {
-    json!({
-        "Supported": r.supported, "Note": r.note, "ChampID": r.champ_id, "Champion": r.champion,
-        "Archetype": r.archetype, "Level": r.level, "Gold": r.gold, "GameTime": r.game_time,
-        "EnemyPhys": r.enemy_phys,
-        "Enemies": r.enemies.iter().map(|e| json!({"ChampID": e.champ_id, "Name": e.name, "Threat": e.threat,
-            "Phys": e.phys, "Fed": e.fed, "K": e.k, "D": e.d, "A": e.a, "Level": e.level})).collect::<Vec<_>>(),
-        "Picks": r.picks.iter().map(pick_json).collect::<Vec<_>>(),
-        "Boots": r.boots.as_ref().map(pick_json),
-        "BuyNow": r.buy_now.as_ref().map(buy_json),
-        "Counter": r.counter.as_ref().map(buy_json),
-        "Completed": r.completed,
-        "MetaSource": r.meta_source,
-        "Augments": Value::Null,
-    })
-}
-
-/// Compares JSON values, with floats equal to 1e-9 relative and a null
-/// slice equal to an empty one.
-fn same(a: &Value, b: &Value, path: &str, diffs: &mut Vec<String>) {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => {
-            let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
-            if (x - y).abs() > 1e-9 * x.abs().max(y.abs()).max(1.0) {
-                diffs.push(format!("{path}: {x} != {y}"));
-            }
-        }
-        (Value::Null, Value::Array(v)) | (Value::Array(v), Value::Null) if v.is_empty() => {}
-        (Value::Array(x), Value::Array(y)) => {
-            if x.len() != y.len() {
-                diffs.push(format!(
-                    "{path}: len {} != {}: {a} vs {b}",
-                    x.len(),
-                    y.len()
-                ));
-                return;
-            }
-            for (i, (x, y)) in x.iter().zip(y).enumerate() {
-                same(x, y, &format!("{path}[{i}]"), diffs);
-            }
-        }
-        (Value::Object(x), Value::Object(y)) => {
-            for (k, xv) in x {
-                same(
-                    xv,
-                    y.get(k).unwrap_or(&Value::Null),
-                    &format!("{path}.{k}"),
-                    diffs,
-                );
-            }
-            for k in y.keys().filter(|k| !x.contains_key(*k)) {
-                diffs.push(format!("{path}.{k}: missing"));
-            }
-        }
-        _ if a == b => {}
-        _ => diffs.push(format!("{path}: {a} != {b}")),
-    }
-}
-
-/// Runs the games the Go engine was given and compares the results. Set
-/// REFDUMP to the folder engine/refdump_test.go wrote.
-#[test]
-fn matches_go_engine() {
-    let Ok(dir) = std::env::var("REFDUMP") else {
-        return;
-    };
-    let scen: Vec<RefScenario> =
-        serde_json::from_slice(&std::fs::read(format!("{dir}/scenarios.json")).unwrap()).unwrap();
-    let want: Vec<Value> =
-        serde_json::from_slice(&std::fs::read(format!("{dir}/results.json")).unwrap()).unwrap();
-    let mut bad = 0;
-    for (i, (s, w)) in scen.iter().zip(&want).enumerate() {
-        let opt = Options {
-            max_items: s.opt.max_items,
-            affinity: s.opt.affinity.clone().unwrap_or_default(),
-            core: s.opt.core.clone().unwrap_or_default(),
-            meta: s.opt.meta.as_ref().map(|m| Meta {
-                pop: m.pop.clone(),
-                wr: m.wr.clone(),
-                slot: m.slot.clone(),
-                source: m.source.clone(),
-            }),
-        };
-        let got = go_json(&CAT.recommend(&s.game, &opt));
-        let mut diffs = Vec::new();
-        same(&got, w, "", &mut diffs);
-        if !diffs.is_empty() {
-            bad += 1;
-            if bad <= 5 {
-                eprintln!("scenario {i}:\n  {}", diffs.join("\n  "));
-            }
-        }
-    }
-    assert_eq!(
-        bad,
-        0,
-        "{bad} of {} games differ from the Go engine",
-        scen.len()
-    );
-}
-
-// Unit tests, ported from the Go engine.
 
 use super::features::{
     F_ALLY_CLEANSE, F_ANTI_ATTACK_SPEED, F_ANTI_AUTO, F_ANTI_CRIT, F_ANTI_HEAL, F_ANTI_SHIELD,
@@ -1066,9 +925,28 @@ fn spectating_shows_nothing() {
 
 #[test]
 fn trait_specs_parse() {
-    // ".95" style numbers in the table must parse like Go's ParseFloat.
+    // ".95" style numbers in the table must parse.
     let ch = CAT.champion("Aatrox").unwrap();
     assert_eq!(ch.trait_.phys, 0.95);
     assert!(CAT.champion("zed").unwrap().trait_.suppress);
     assert_eq!(CAT.champion("Wukong").unwrap().id, "MonkeyKing");
+}
+
+#[test]
+fn load_speed() {
+    if std::env::var("BENCH").is_err() {
+        return;
+    }
+    let (i, c) = (testdata("item.json"), testdata("champion.json"));
+    let t = std::time::Instant::now();
+    for _ in 0..5 {
+        Catalog::load(&i, &c).unwrap();
+    }
+    eprintln!("catalog load: {:?}", t.elapsed() / 5);
+    let g = healers();
+    let t = std::time::Instant::now();
+    for _ in 0..50 {
+        rec(&g);
+    }
+    eprintln!("recommend: {:?}", t.elapsed() / 50);
 }

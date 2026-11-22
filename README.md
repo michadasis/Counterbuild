@@ -4,8 +4,8 @@
 
 A tiny click-through overlay for League of Legends that reads your live game and tells you what to build next against the enemy team you are actually facing.
 
-- One 7 MB `.exe`. No installer, no Overwolf, no Electron, no runtime to install.
-- About 20 to 30 MB of RAM and well under 1% CPU: one poll and a redraw of about 3 ms a second. In ARAM Mayhem, reading the augment cards adds about 30 ms of work every 3 seconds. It runs below normal priority in Windows' efficiency mode, so the game always gets the CPU first.
+- One 3 MB `.exe`, written in Rust. No installer, no Overwolf, no Electron, no runtime to install.
+- Under 30 MB of RAM and well under 1% CPU: one poll and a redraw of a few milliseconds a second. In ARAM Mayhem, reading the augment cards adds about 30 ms of work every 3 seconds. It runs below normal priority in Windows' efficiency mode, so the game always gets the CPU first.
 - Updates itself to the current patch from Riot's Data Dragon.
 - Starts from what players actually build on your champion and role (OP.GG stats), then adapts it to your game.
 
@@ -116,40 +116,39 @@ To uninstall: turn off *Start with Windows* in the tray menu, exit, then delete 
 
 ## Build from source
 
-Go 1.24 or newer. Dependencies are included under `third_party/`, so no downloads are needed.
+Rust 1.87 or newer ([rustup.rs](https://rustup.rs)).
 
 ```sh
-./build.sh        # Linux or macOS, cross-compiles Counterbuild.exe
-build.bat         # Windows
-go test ./...     # engine, OP.GG client, renderer and app tests (use real patch data from engine/testdata)
+build.bat          # on Windows: builds Counterbuild.exe
+./build.sh         # on Linux or macOS: cross-compiles Counterbuild.exe (needs MinGW, see the script)
+cargo test         # engine, OP.GG client, renderer and app tests, with real patch data from testdata/
 ```
 
 Try it without League:
 
 ```sh
-go run ./tools/mockgame     # fake game on https://127.0.0.1:2999
-# then start Counterbuild.exe, or on Linux render a preview:
-go run . -out preview.png
+cargo run --release --example mockgame   # fake game on https://127.0.0.1:2999
+# then start Counterbuild.exe, or on Linux or macOS render a preview:
+cargo run --release -- --out preview.png
 ```
 
 ## Project layout
 
 | Path | What |
 | --- | --- |
-| `engine/` | Game parsing, enemy profiling, item scoring, buy planning (pure Go, no OS code) |
-| `render/` | Draws the panel into an image with per-pixel alpha |
-| `app/` | Polling, patch data and icon cache, settings, build history |
-| `meta/` | OP.GG builds and augment tiers (a small MCP client, response parsing, daily cache) and the augment name list |
-| `main_windows.go`, `win32_windows.go` | Layered window, tray icon, hotkey |
-| `ocr_windows.go` | Screen capture and Windows OCR (WinRT) for the augment cards |
-| `main_other.go` | Preview tool for non-Windows systems |
-| `tools/mockgame/` | Fake Live Client API for testing |
-| `third_party/` | `golang.org/x/image` v0.31.0 and `golang.org/x/text` v0.29.0 subsets (BSD license) |
-| `render/fonts/` | Go fonts used when Segoe UI is missing (BSD license) |
+| `src/engine/` | Game parsing, enemy profiling, item scoring, buy planning (no I/O, no OS code) |
+| `src/render/` | Draws the panel into an image with per-pixel alpha |
+| `src/app/` | Polling, patch data and icon cache, settings, build history, augment card matching |
+| `src/meta/` | OP.GG builds and augment tiers (a small MCP client, response parsing, daily cache) and the augment name list |
+| `src/win/` | Layered window, tray icon, hotkey, and screen capture with Windows OCR (WinRT) for the augment cards |
+| `src/main.rs` | Starts the overlay on Windows; a preview tool on other systems |
+| `examples/mockgame.rs` | Fake Live Client API for testing |
+| `src/render/fonts/` | Go fonts used when Segoe UI is missing (BSD license) |
+| `testdata/` | Real patch data and OP.GG answers the tests use |
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The code under `third_party/` (`golang.org/x/image` and `golang.org/x/text`) and the Go fonts in `render/fonts/` keep their own BSD licenses, included next to them.
+MIT, see [LICENSE](LICENSE). The Go fonts in `src/render/fonts/` keep their own BSD license, included next to them.
 
 ## Legal
 

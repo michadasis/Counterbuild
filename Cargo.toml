@@ -2,6 +2,7 @@
 name = "counterbuild"
 version = "1.4.1"
 edition = "2021"
+rust-version = "1.87"
 description = "League of Legends build overlay that counters the enemy team"
 license = "MIT"
 publish = false

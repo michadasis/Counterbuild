@@ -688,7 +688,7 @@ impl Canvas<'_> {
         }
         let mut dx = x * self.s;
         for ch in s.chars() {
-            // Go's fixed point dot: 1/64 pixel.
+            // Glyphs are placed in 1/64 pixel steps.
             let gx = (dx * 64.0).trunc() / 64.0;
             self.glyph(&f, scale, ch, gx, by, n);
             dx += Self::advance(&f, per_unit, ch) + tracking * self.s;

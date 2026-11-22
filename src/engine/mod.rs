@@ -18,8 +18,8 @@ pub use recommend::{AugmentCard, BuyAdvice, EnemyView, Meta, Options, Pick, Resu
 pub use stats::{Stat, Stats};
 pub use traits::Trait;
 
-/// Decodes JSON where a null or a missing field means the zero value, like
-/// Go's encoding/json does.
+/// Decodes JSON where a null or a missing field means the zero value, so
+/// incomplete data from the game or Data Dragon still loads.
 pub(crate) fn nd<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,

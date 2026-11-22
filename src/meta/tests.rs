@@ -18,11 +18,7 @@ fn cat() -> Arc<Catalog> {
     static CAT: std::sync::OnceLock<Arc<Catalog>> = std::sync::OnceLock::new();
     CAT.get_or_init(|| {
         let d = |f: &str| {
-            std::fs::read(format!(
-                "{}/engine/testdata/{f}",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap()
+            std::fs::read(format!("{}/testdata/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap()
         };
         Arc::new(Catalog::load(&d("item.json"), &d("champion.json")).unwrap())
     })
@@ -30,7 +26,7 @@ fn cat() -> Arc<Catalog> {
 }
 
 fn testdata(f: &str) -> Vec<u8> {
-    std::fs::read(format!("{}/meta/testdata/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    std::fs::read(format!("{}/testdata/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
 
 #[derive(Default)]
@@ -714,46 +710,4 @@ fn names_map_keeps_ids_sorted() {
     let names: BTreeMap<i32, String> = [(1002, "B".to_string()), (1001, "A".to_string())].into();
     let ids: Vec<i32> = merge_augments(&[], &names).iter().map(|a| a.id).collect();
     assert_eq!(ids, [1001, 1002]);
-}
-
-/// Compares extraction with the Go version's output (REFDUMP from meta/refdump_test.go).
-#[test]
-fn extract_matches_go() {
-    let Ok(dir) = std::env::var("REFDUMP") else {
-        return;
-    };
-    let v: Value =
-        serde_json::from_slice(&std::fs::read(format!("{dir}/extract.json")).unwrap()).unwrap();
-    for (i, input) in v["inputs"].as_array().unwrap().iter().enumerate() {
-        let want = &v["out"][i];
-        let (ex, _, _) = extract_result(&cat(), &text_result(input.as_str().unwrap()));
-        let ex = ex.unwrap();
-        let m = |w: &Value, got: &HashMap<i32, f64>, what: &str| {
-            let w: HashMap<i32, f64> = w
-                .as_object()
-                .map(|o| {
-                    o.iter()
-                        .map(|(k, v)| (k.parse().unwrap(), v.as_f64().unwrap()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            assert_eq!(w.len(), got.len(), "input {i} {what}: {w:?} vs {got:?}");
-            for (k, x) in &w {
-                assert!(
-                    (x - got[k]).abs() < 1e-12,
-                    "input {i} {what} {k}: {x} vs {}",
-                    got[k]
-                );
-            }
-        };
-        m(&want["Pop"], &ex.pop, "pop");
-        m(&want["WR"], &ex.wr, "wr");
-        m(&want["Slot"], &ex.slot, "slot");
-        assert_eq!(want["How"], ex.how, "input {i}");
-        assert_eq!(
-            want["Entries"].as_u64().unwrap() as usize,
-            ex.entries,
-            "input {i}"
-        );
-    }
 }

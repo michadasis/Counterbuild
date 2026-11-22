@@ -59,10 +59,12 @@ pub(crate) fn epoch() -> SystemTime {
     SystemTime::UNIX_EPOCH
 }
 
+/// Whether a cache entry fetched at t is less than a day old. A time in the
+/// future (the clock was turned back) counts as fresh.
 pub(crate) fn fresh(t: SystemTime) -> bool {
     SystemTime::now()
         .duration_since(t)
-        .is_ok_and(|d| d < FRESH_FOR)
+        .map_or(true, |d| d < FRESH_FOR)
 }
 
 pub(crate) const FRESH_FOR: Duration = Duration::from_secs(24 * 3600);

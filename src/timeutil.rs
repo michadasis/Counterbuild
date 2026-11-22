@@ -51,7 +51,8 @@ pub fn format(t: SystemTime) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
 }
 
-/// Parses an RFC 3339 time such as Go's "2026-11-20T01:23:45.123456789+02:00".
+/// Parses an RFC 3339 time, also with nanoseconds and an offset as earlier
+/// versions wrote them: "2026-11-20T01:23:45.123456789+02:00".
 pub fn parse(s: &str) -> Option<SystemTime> {
     let b = s.as_bytes();
     if b.len() < 20

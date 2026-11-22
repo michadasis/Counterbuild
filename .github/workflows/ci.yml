@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
     name: Test (${{ matrix.os }})
@@ -19,42 +22,43 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
       - name: Check formatting
         if: runner.os == 'Linux'
-        run: |
-          files=$(gofmt -l $(git ls-files '*.go' | grep -v '^third_party/'))
-          if [ -n "$files" ]; then echo "Run gofmt on:"; echo "$files"; exit 1; fi
-      - run: go vet ./...
-      - run: go test ./...
+        run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
       - name: Windows OCR tests (SKIP here means the runner has no OCR language)
         if: runner.os == 'Windows'
-        run: go test -count=1 -v -run "TestWindowsOCR|TestRealMayhemCards" .
+        run: cargo test --bin counterbuild -- --nocapture
 
   release:
     name: Release
     needs: test
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: write
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Check the tag matches app.Version
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Check the tag matches the version in Cargo.toml
         run: |
           want="${GITHUB_REF_NAME#v}"
-          have=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' app/version.go)
+          have=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           if [ "$want" != "$have" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match app.Version $have in app/version.go"
+            echo "Tag $GITHUB_REF_NAME does not match version $have in Cargo.toml"
             exit 1
           fi
       - name: Build Counterbuild.exe
-        run: sh build.sh
+        run: |
+          cargo build --release
+          cp target/release/counterbuild.exe Counterbuild.exe
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

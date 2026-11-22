@@ -65,7 +65,7 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     {
         f |= F_ANTI_SHIELD;
     }
-    if RE_ANTI_CRIT.is_match(t) {
+    if t.contains("from critical strikes") && RE_ANTI_CRIT.is_match(t) {
         f |= F_ANTI_CRIT;
     }
     if t.contains("attack speed of nearby") || t.contains("reduce the attack speed") {
@@ -95,13 +95,22 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     if it.has_passive("purify") {
         f |= F_ALLY_CLEANSE;
     }
-    if RE_TANK_BUST.is_match(t) {
+    if [
+        "max health",
+        "current health",
+        "bonus health",
+        "giant slayer",
+    ]
+    .iter()
+    .any(|n| t.contains(n))
+        && RE_TANK_BUST.is_match(t)
+    {
         f |= F_TANK_BUST;
     }
-    if RE_ARMOR_RED.is_match(t) {
+    if t.contains("reduc") && RE_ARMOR_RED.is_match(t) {
         f |= F_ARMOR_SHRED;
     }
-    if RE_MR_RED.is_match(t) {
+    if (t.contains("reduc") || t.contains("more magic damage")) && RE_MR_RED.is_match(t) {
         f |= F_MR_SHRED;
     }
     if it.has_passive("magebane")
@@ -110,7 +119,7 @@ pub(crate) fn detect_features(it: &Item) -> Feature {
     {
         f |= F_MAGIC_DR;
     }
-    if RE_ALLY.is_match(t) {
+    if t.contains("all") && RE_ALLY.is_match(t) {
         f |= F_TEAM_UTILITY;
     }
     if t.contains("on-hit") || it.tags.contains("OnHit") {

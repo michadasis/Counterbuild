@@ -1,7 +1,5 @@
 @echo off
-rem Builds Counterbuild.exe (requires Go 1.24+).
-cd /d "%~dp0"
-set CGO_ENABLED=0
-go build -trimpath -ldflags "-H=windowsgui -s -w" -o Counterbuild.exe .
-if errorlevel 1 exit /b 1
+rem Builds Counterbuild.exe on Windows. Needs Rust from https://rustup.rs
+cargo build --release || exit /b 1
+copy /y target\release\counterbuild.exe Counterbuild.exe >nul
 echo Built Counterbuild.exe

@@ -63,9 +63,9 @@ impl Default for Config {
     }
 }
 
-/// Reads the settings in b over the defaults. Like the Go version it was
-/// ported from, names match without regard to case, unknown names and null
-/// values are ignored, and a value of the wrong type is an error.
+/// Reads the settings in b over the defaults. As in earlier versions, names
+/// match without regard to case, unknown names and null values are ignored,
+/// and a value of the wrong type is an error.
 fn parse(b: &[u8]) -> Result<Config, String> {
     let user: Value = serde_json::from_slice(b).map_err(|e| e.to_string())?;
     let Value::Object(user) = user else {

@@ -11,7 +11,7 @@ fn setup_data(dir: &Path) {
     std::fs::create_dir_all(&v).unwrap();
     for f in ["item.json", "champion.json"] {
         std::fs::copy(
-            format!("{}/engine/testdata/{f}", env!("CARGO_MANIFEST_DIR")),
+            format!("{}/testdata/{f}", env!("CARGO_MANIFEST_DIR")),
             v.join(f),
         )
         .unwrap();
