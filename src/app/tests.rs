@@ -251,7 +251,10 @@ fn reads_go_history() {
 fn run_stops_and_saves() {
     let dir = temp_dir();
     let (mut cfg, _) = Config::load(&dir.join("config.json"));
-    cfg.live_url = "http://127.0.0.1:1".into();
+    // No game: answer right away. A closed port takes up to the connect
+    // timeout to refuse on Windows, which would leave fewer polls than the
+    // test counts.
+    cfg.live_url = serve(|_| Resp::status(404));
     cfg.meta_source = "off".into();
     cfg.poll_ms = 250;
     let a = App::new(cfg, &dir, &[], None);
