@@ -137,6 +137,7 @@ struct Scorer<'a> {
     mag_off: f64,
     my_crit: f64,
     my_ap: f64,
+    base_ad: f64,
     my_leth: f64,
     my_ar_pct: f64,
     my_m_pen: f64,
@@ -334,8 +335,10 @@ impl Scorer<'_> {
         let mut value = 0.0;
         let mut reasons = Vec::new();
         let (u, cm) = (&self.u, &self.cm);
+        let ex = it.ex;
         let mut st = it.stats;
-        st[ST_CRIT] += it.ex.crit_bonus;
+        st[ST_CRIT] += ex.crit_bonus;
+        st[ST_AD] += ex.base_ad_amp * self.base_ad;
 
         // Stat value (penetration is handled with resistance math below).
         let (mut nominal, mut fit_num) = (0.0, 0.0);
@@ -371,7 +374,6 @@ impl Scorer<'_> {
                 }
             }
         }
-        let ex = it.ex;
         if ex.ult_ah > 0.0 || ex.basic_ah > 0.0 {
             let g = (ex.ult_ah * 0.35 + ex.basic_ah * 0.8) * STAT_GOLD[ST_AH];
             nominal += g;
@@ -973,6 +975,13 @@ impl Catalog {
             res.level = 1;
         }
         res.gold = ap.current_gold as i32;
+        let base_ad = ch.map_or(0.0, |c| {
+            growth(
+                c.stat("attackdamage"),
+                c.stat("attackdamageperlevel"),
+                res.level,
+            )
+        });
 
         // What the player owns.
         let mut owned = Vec::new();
@@ -1003,6 +1012,7 @@ impl Catalog {
             for _ in 0..li.count.max(1) {
                 owned.push(it.id);
                 add(&mut my_stats, &it.stats);
+                my_stats[ST_AD] += it.ex.base_ad_amp * base_ad;
                 my_leth += it.stats[ST_LETHALITY];
                 my_m_pen += it.stats[ST_MAGIC_PEN];
                 my_ar_keep *= 1.0 - it.stats[ST_ARMOR_PEN] / 100.0;
@@ -1056,6 +1066,7 @@ impl Catalog {
             mag_off: 0.0,
             my_crit: 0.0,
             my_ap: 0.0,
+            base_ad,
             my_leth,
             my_ar_pct: 1.0 - my_ar_keep,
             my_m_pen,

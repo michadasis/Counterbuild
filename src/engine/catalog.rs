@@ -149,6 +149,8 @@ pub struct Extras {
     pub mr_shred: f64,
     /// Enemies take % more magic damage.
     pub magic_amp: f64,
+    /// Sterak's: bonus AD as a share of base AD.
+    pub base_ad_amp: f64,
 }
 
 struct Res {
@@ -249,6 +251,10 @@ fn parse_extras(t: &str) -> Extras {
         t,
         1,
     );
+    // Data Dragon leaves the number out of Sterak's passive; it is 45%.
+    if t.contains("gain bonus attack damage.") {
+        e.base_ad_amp = 0.45;
+    }
     e.ult_ah = num(&r.ult_ah, " ultimate ability haste", t, 1);
     e.basic_ah = num(&r.basic_ah, " basic ability haste", t, 1);
     e

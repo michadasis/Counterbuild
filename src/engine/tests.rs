@@ -251,6 +251,11 @@ fn item_parsing() {
         0,
         "Heartsteel should not count as tank-busting"
     );
+    assert_eq!(
+        c.item(3053).unwrap().ex.base_ad_amp,
+        0.45,
+        "Sterak's bonus AD"
+    );
 }
 
 #[test]
@@ -537,6 +542,33 @@ fn bruiser_vs_ap() {
         "expected MR items, got {:?}",
         names(&r)
     );
+}
+
+#[test]
+fn tank_skips_steraks() {
+    let g = with_stats(
+        &CAT,
+        mk_game(
+            pl("Malphite", "ORDER", 11).pos("TOP").items(&[3111]),
+            1500.0,
+            18.0,
+            &[
+                pl("Syndra", "CHAOS", 11).kd(4, 1).items(&[6655, 3020]),
+                pl("Mordekaiser", "CHAOS", 11).items(&[6653]),
+                pl("Elise", "CHAOS", 11).items(&[4633]).smite(),
+                pl("Kaisa", "CHAOS", 11).items(&[3115]),
+                pl("Brand", "CHAOS", 10).pos("UTILITY").items(&[6653]),
+            ],
+        ),
+    );
+    let r = CAT.recommend(
+        &g,
+        &Options {
+            max_items: 5,
+            ..Default::default()
+        },
+    );
+    assert!(!has_pick(&r, "Sterak's Gage"), "{:?}", names(&r));
 }
 
 fn level1_enemies() -> Vec<Pl> {
