@@ -14,7 +14,7 @@ use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, SRCCOPY};
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowRect, IsWindowVisible,
 };
@@ -45,7 +45,8 @@ struct Req {
 
 /// Runs all WinRT calls on one thread.
 struct Engine {
-    reqs: Mutex<mpsc::Sender<Req>>,
+    reqs: Mutex<Option<mpsc::Sender<Req>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
     /// False when Windows has no English text recognition.
     english: bool,
 }
@@ -54,36 +55,52 @@ impl Engine {
     fn start() -> Result<Engine, String> {
         let (tx, rx) = mpsc::channel::<Req>();
         let (ready_tx, ready_rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             // Multithreaded; "already initialized" is fine too.
-            let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-            let eng = match std::panic::catch_unwind(create) {
-                Ok(Ok((eng, english))) => {
-                    let _ = ready_tx.send(Ok(english));
-                    eng
-                }
-                Ok(Err(e)) => {
-                    let _ = ready_tx.send(Err(e));
-                    return;
-                }
-                Err(_) => {
-                    let _ = ready_tx.send(Err("OCR setup crashed".into()));
-                    return;
+            let inited = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
+            let run = || {
+                let eng = match std::panic::catch_unwind(create) {
+                    Ok(Ok((eng, english))) => {
+                        let _ = ready_tx.send(Ok(english));
+                        eng
+                    }
+                    Ok(Err(e)) => {
+                        let _ = ready_tx.send(Err(e));
+                        return;
+                    }
+                    Err(_) => {
+                        let _ = ready_tx.send(Err("OCR setup crashed".into()));
+                        return;
+                    }
+                };
+                for r in rx {
+                    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        recognize(&eng, &r.pix, r.w, r.h)
+                    }))
+                    .unwrap_or_else(|_| Err("OCR crashed".into()));
+                    let _ = r.out.send(res);
                 }
             };
-            for r in rx {
-                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    recognize(&eng, &r.pix, r.w, r.h)
-                }))
-                .unwrap_or_else(|_| Err("OCR crashed".into()));
-                let _ = r.out.send(res);
+            run();
+            // Every WinRT object is released by now.
+            if inited {
+                unsafe { RoUninitialize() };
             }
         });
-        let english = ready_rx
-            .recv()
-            .map_err(|_| "OCR setup failed".to_string())??;
+        let english = match ready_rx.recv() {
+            Ok(r) => r,
+            Err(_) => Err("OCR setup failed".to_string()),
+        };
+        let english = match english {
+            Ok(e) => e,
+            Err(e) => {
+                let _ = worker.join();
+                return Err(e);
+            }
+        };
         Ok(Engine {
-            reqs: Mutex::new(tx),
+            reqs: Mutex::new(Some(tx)),
+            worker: Some(worker),
             english,
         })
     }
@@ -93,9 +110,23 @@ impl Engine {
         self.reqs
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .ok_or("OCR stopped")?
             .send(Req { pix, w, h, out: tx })
             .map_err(|_| "OCR stopped")?;
         rx.recv().map_err(|_| "OCR stopped".to_string())?
+    }
+}
+
+/// Stops the OCR thread and waits for it to release the engine. A thread
+/// still tearing down WinRT objects while the process exits crashes it
+/// (the test binary died with an access violation after the OCR tests).
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.reqs.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(w) = self.worker.take() {
+            let _ = w.join();
+        }
     }
 }
 
