@@ -1160,7 +1160,9 @@ impl Catalog {
         } else {
             s.phys_off += 250.0 + 45.0 * lvl;
         }
-        s.mag_off = (cs.ability_power + 40.0 + 12.0 * lvl) * 20.0;
+        // Base ability damage counts as AP here: mage spells do most of
+        // their damage from base values, so penetration matters from the start.
+        s.mag_off = (cs.ability_power + 60.0 + 20.0 * lvl) * 20.0;
         s.my_ap = cs.ability_power;
 
         // Situational intensities.
