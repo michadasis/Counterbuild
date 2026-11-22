@@ -676,7 +676,13 @@ impl Scorer<'_> {
     }
 
     /// Suggests a cheap component that counters something now.
-    fn urgent_counter(&self, res: &Result, owned: &[i32], free_slots: i32) -> Option<BuyAdvice> {
+    fn urgent_counter(
+        &self,
+        res: &Result,
+        owned: &[i32],
+        free_slots: i32,
+        map_id: i32,
+    ) -> Option<BuyAdvice> {
         if self.arch.support() {
             return None;
         }
@@ -710,6 +716,7 @@ impl Scorer<'_> {
                     || it.restricted
                     || it.id >= 10000
                     || it.cost < 2000
+                    || !it.on_map(map_id)
                 {
                     continue;
                 }
@@ -1174,8 +1181,8 @@ impl Catalog {
             i_heal *= 0.5;
         }
         s.ints = HashMap::from([
-            (F_ANTI_HEAL, i_heal),
-            (F_ANTI_SHIELD, ctx.shield),
+            (F_ANTI_HEAL, clamp(i_heal, 0.0, 1.2)),
+            (F_ANTI_SHIELD, clamp(ctx.shield, 0.0, 1.2)),
             (F_ANTI_CRIT, clamp(ctx.crit_t * 2.2, 0.0, 1.2)),
             (F_ANTI_ATTACK_SPEED, clamp(ctx.auto_phys * 1.4, 0.0, 1.2)),
             (F_ANTI_AUTO, clamp(ctx.auto_phys * 1.6, 0.0, 1.2)),
@@ -1361,7 +1368,7 @@ impl Catalog {
         if let Some(target) = res.picks.first().and_then(|p| self.item(p.id)) {
             res.buy_now = self.plan_buy(target, &owned, res.gold, free_slots);
         }
-        res.counter = s.urgent_counter(&res, &owned, free_slots);
+        res.counter = s.urgent_counter(&res, &owned, free_slots, map_id);
         res
     }
 }
