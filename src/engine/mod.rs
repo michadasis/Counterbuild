@@ -1,6 +1,7 @@
 //! Item scoring against the live game. No I/O, no platform code.
 
 mod archetype;
+mod augments;
 mod catalog;
 mod features;
 mod game;

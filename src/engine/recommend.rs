@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::archetype::{pick_archetype, Archetype, Archetype::*};
+use super::augments::{synergy, Synergy, UPGRADE_BOOST};
 use super::catalog::{Catalog, Item};
 use super::features::*;
 use super::game::{LiveGame, LiveItem};
@@ -19,6 +20,8 @@ pub struct Options {
     pub core: Vec<i32>,
     /// Community build data for this champion and role.
     pub meta: Option<Meta>,
+    /// The augments the player took (ARAM Mayhem), by name.
+    pub augments: Vec<String>,
 }
 
 /// What players most often build on a champion, from a stats site.
@@ -150,6 +153,13 @@ struct Scorer<'a> {
     /// Which completed item the player is buying next (1 = first).
     next_slot: usize,
     early: bool,
+    /// Stat weights before augments, and the augment that raised each one.
+    u0: Stats,
+    aug_stat: [&'static str; NUM_STATS],
+    /// Augments that make items with a feature worth more.
+    syn: Vec<&'static Synergy>,
+    /// Items an augment upgrades: the augment and how much more they're worth.
+    upgrades: HashMap<i32, (String, f64)>,
 }
 
 /// Boosts for items whose passive fits how an archetype plays.
@@ -406,6 +416,25 @@ impl Scorer<'_> {
             ));
         }
 
+        // Stats an augment you took makes worth more.
+        let mut gains: Vec<(&str, f64)> = Vec::new();
+        for k in 0..NUM_STATS {
+            let name = self.aug_stat[k];
+            if name.is_empty() || st[k] <= 0.0 || is_pen(k) {
+                continue;
+            }
+            let g = st[k] * STAT_GOLD[k] * (u[k] - self.u0[k]) * cm[k];
+            match gains.iter_mut().find(|(n, _)| *n == name) {
+                Some(e) => e.1 += g,
+                None => gains.push((name, g)),
+            }
+        }
+        for (name, g) in gains {
+            if g > 150.0 {
+                reasons.push(reason(format!("with {name}"), g));
+            }
+        }
+
         // Penetration, valued by how much more damage it adds against these enemies.
         if st[ST_LETHALITY] > 0.0 || st[ST_ARMOR_PEN] > 0.0 {
             let w = (u[ST_LETHALITY] * sign(st[ST_LETHALITY]))
@@ -544,6 +573,21 @@ impl Scorer<'_> {
             }
             value *= m;
         }
+        for sy in &self.syn {
+            let m = sy
+                .feats
+                .iter()
+                .filter(|(f, _)| it.feat & f != 0)
+                .fold(1.0_f64, |m, &(_, k)| m.max(k));
+            if m > 1.0 {
+                value *= m;
+                reasons.push(reason(format!("with {}", sy.name), value * (1.0 - 1.0 / m)));
+            }
+        }
+        if let Some((name, m)) = self.upgrades.get(&it.id) {
+            value *= m;
+            reasons.push(reason(format!("with {name}"), value * (1.0 - 1.0 / m)));
+        }
         if self.early && (ex.ap_amp > 0.0 || st[ST_CRIT_DMG] > 0.0) {
             value *= 0.85;
         }
@@ -669,8 +713,8 @@ impl Scorer<'_> {
     /// the overlay can say so.
     fn off_meta(&self, id: i32) -> bool {
         let Some(m) = self.meta else { return false };
-        if m.slot.is_empty() || self.core.contains(&id) {
-            return false; // items pinned in "core" are the player's own choice
+        if m.slot.is_empty() || self.core.contains(&id) || self.upgrades.contains_key(&id) {
+            return false; // items pinned in "core" or upgraded by an augment are the player's own choice
         }
         !m.slot.contains_key(&id) && m.pop.get(&id).copied().unwrap_or(0.0) == 0.0
     }
@@ -1086,14 +1130,48 @@ impl Catalog {
             meta: None,
             next_slot: res.completed.len() + 1,
             early: res.completed.is_empty(),
+            u0: [0.0; NUM_STATS],
+            aug_stat: [""; NUM_STATS],
+            syn: Vec::new(),
+            upgrades: HashMap::new(),
         };
         if let Some(m) = opt.meta.as_ref().filter(|m| !m.pop.is_empty()) {
             s.meta = Some(m);
             res.meta_source = m.source.clone();
         }
-        if ch.is_none_or(|c| c.partype != "Mana") {
+        let manaless = ch.is_none_or(|c| c.partype != "Mana");
+        if manaless {
             s.u[ST_MANA] = 0.0;
             s.u[ST_MANA_REGEN] = 0.0;
+        }
+        // Augments you took change what stats and items are worth.
+        s.u0 = s.u;
+        for a in &opt.augments {
+            if let Some(sy) = synergy(a) {
+                for &(k, w) in sy.floor {
+                    if s.u[k] < w && !(manaless && k == ST_MANA) {
+                        s.u[k] = w;
+                        s.aug_stat[k] = sy.name;
+                    }
+                }
+                for &(k, m) in sy.mult {
+                    s.u[k] *= m;
+                    if m > 1.0 && s.u[k] > 0.0 {
+                        s.aug_stat[k] = sy.name;
+                    }
+                }
+                if !sy.feats.is_empty() {
+                    s.syn.push(sy);
+                }
+                for &(p, m) in sy.passives {
+                    for it in self.items.values().filter(|it| it.has_passive(p)) {
+                        s.upgrades.insert(it.id, (sy.name.to_string(), m));
+                    }
+                }
+            }
+            for it in self.upgraded_items(a) {
+                s.upgrades.insert(it.id, (a.clone(), UPGRADE_BOOST));
+            }
         }
         // Context multipliers.
         let cm = &mut s.cm;

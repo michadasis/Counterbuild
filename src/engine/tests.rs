@@ -1044,3 +1044,140 @@ fn load_speed() {
     }
     eprintln!("recommend: {:?}", t.elapsed() / 50);
 }
+
+fn lux_aram() -> LiveGame {
+    let mut g = with_stats(
+        &CAT,
+        mk_game(
+            pl("Lux", "ORDER", 11).items(&[6655, 3020]),
+            1400.0,
+            12.0,
+            &[
+                pl("Garen", "CHAOS", 11).kd(3, 2).items(&[3078]),
+                pl("Ahri", "CHAOS", 11).kd(2, 3).items(&[6655]),
+                pl("Jinx", "CHAOS", 11).kd(4, 2).items(&[3031]),
+                pl("Leona", "CHAOS", 10).kd(1, 3).items(&[3190]),
+                pl("Zed", "CHAOS", 11).kd(3, 3).items(&[3142]),
+            ],
+        ),
+    );
+    g.game_data.game_mode = "KIWI".into();
+    g.game_data.map_number = 12;
+    g
+}
+
+/// Every item's score, from a list long enough to hold them all.
+fn rec_all(g: &LiveGame, augments: &[&str], m: Option<Meta>) -> Result {
+    CAT.recommend(
+        g,
+        &Options {
+            max_items: 200,
+            meta: m,
+            augments: augments.iter().map(|a| a.to_string()).collect(),
+            ..Default::default()
+        },
+    )
+}
+
+fn rank(r: &Result, name: &str) -> usize {
+    r.picks
+        .iter()
+        .position(|p| p.name == name)
+        .unwrap_or_else(|| panic!("{name} not in {:?}", names(r)))
+}
+
+fn reasons_of<'a>(r: &'a Result, name: &str) -> &'a [String] {
+    &r.picks[rank(r, name)].reasons
+}
+
+#[test]
+fn augment_synergies() {
+    let g = lux_aram();
+    let base = rec_all(&g, &[], None);
+
+    // Abilities can crit: crit items move up for a mage.
+    let r = rec_all(&g, &["Jeweled Gauntlet"], None);
+    assert!(
+        rank(&r, "Infinity Edge") + 10 < rank(&base, "Infinity Edge"),
+        "{} vs {}",
+        rank(&r, "Infinity Edge"),
+        rank(&base, "Infinity Edge")
+    );
+    assert!(
+        reasons_of(&r, "Infinity Edge").contains(&"with Jeweled Gauntlet".to_string()),
+        "{:?}",
+        reasons_of(&r, "Infinity Edge")
+    );
+
+    // AP also gives ability haste: AP is worth more, ability haste less.
+    let r = rec_all(&g, &["eureka"], None);
+    let ratio = |n: &str| score_of(&r, n) / score_of(&base, n);
+    assert!(
+        ratio("Rabadon's Deathcap") > 1.1,
+        "{}",
+        ratio("Rabadon's Deathcap")
+    );
+    assert!(
+        ratio("Rabadon's Deathcap") > ratio("Cosmic Drive"),
+        "{} {}",
+        ratio("Rabadon's Deathcap"),
+        ratio("Cosmic Drive")
+    );
+
+    // Abilities apply on-hit effects.
+    let r = rec_all(&g, &["Ethereal Weapon"], None);
+    assert!(rank(&r, "Nashor's Tooth") < rank(&base, "Nashor's Tooth"));
+
+    // An augment that only gives stats, or one the table doesn't know, changes nothing.
+    assert_eq!(
+        rec_all(&g, &["Witchful Thinking", "Tooth Fairy"], None),
+        base
+    );
+}
+
+#[test]
+fn upgrade_augments() {
+    for (aug, want) in [
+        ("Upgrade Zhonya's", &["Zhonya's Hourglass"][..]),
+        ("Upgrade: Deathfire Grasp", &["Deathfire Grasp"]),
+        ("Upgrade Collector", &["The Collector"]),
+        (
+            "Upgrade Cutlass",
+            &["Bilgewater Cutlass", "Spectral Cutlass"],
+        ),
+        ("Upgrade Mikael's Blessing", &["Mikael's Blessing"]),
+        ("Escape Plan", &[]),
+    ] {
+        let mut got: Vec<&str> = CAT
+            .upgraded_items(aug)
+            .iter()
+            .map(|it| it.name.as_str())
+            .collect();
+        got.sort();
+        got.dedup();
+        assert_eq!(got, want, "{aug}");
+    }
+
+    // The upgraded item comes first, even outside OP.GG's builds.
+    let g = lux_aram();
+    let m = meta(
+        &[(6655, 1.0), (3089, 1.0), (3135, 0.8)],
+        &[],
+        &[(6655, 1.0), (3089, 2.0), (3135, 3.0)],
+    );
+    let r = rec_all(&g, &["Upgrade Zhonya's"], Some(m.clone()));
+    let base = rec_all(&g, &[], Some(m));
+    assert!(
+        rank(&r, "Zhonya's Hourglass") < rank(&base, "Zhonya's Hourglass")
+            && rank(&r, "Zhonya's Hourglass") <= 2,
+        "{:?}",
+        names(&r)
+    );
+    assert_eq!(
+        reasons_of(&r, "Zhonya's Hourglass")[0],
+        "with Upgrade Zhonya's"
+    );
+    // Spellblade items for Upgrade Sheen.
+    let r = rec_all(&g, &["Upgrade Sheen"], None);
+    assert!(reasons_of(&r, "Lich Bane").contains(&"with Upgrade Sheen".to_string()));
+}

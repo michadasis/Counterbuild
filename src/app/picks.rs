@@ -133,6 +133,15 @@ impl PickTracker {
             }
         }
     }
+
+    /// The names of the augments taken this game.
+    pub fn names(&self) -> Vec<String> {
+        self.picks
+            .iter()
+            .filter(|p| !p.name.is_empty())
+            .map(|p| p.name.clone())
+            .collect()
+    }
 }
 
 #[cfg(test)]

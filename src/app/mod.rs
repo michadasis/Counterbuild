@@ -360,6 +360,7 @@ impl App {
             affinity: self.hist.affinity(&history_key(&champ, mode)),
             core: resolve_core(&cat, &cfg.core, &champ),
             meta: mb,
+            augments: lock(&self.aug).picks.names(),
         };
         let mut res = cat.recommend(&g, &opts);
         if !res.supported {
