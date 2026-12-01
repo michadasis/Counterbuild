@@ -134,6 +134,7 @@ pub fn main() {
     let a = App::new(cfg, &dir, &[fonts.as_path()], Some(logger.clone()));
     let lg = logger.clone();
     a.set_screen_reader(ocr::augment_reader(Arc::new(move |s: &str| lg.print(s))));
+    a.set_board_reader(ocr::board_reader());
 
     let frame: Arc<Mutex<Option<Arc<Frame>>>> = Arc::new(Mutex::new(None));
     let ctl = match create(&a, &dir, frame.clone()) {

@@ -9,7 +9,9 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::augments::{AugCache, NamesCache, DEFAULT_AUGMENT_PAGE_URL, DEFAULT_NAMES_URL};
+use super::augments::{
+    AugCache, NamesCache, DEFAULT_AUGMENT_PAGE_URL, DEFAULT_ICONS_URL, DEFAULT_NAMES_URL,
+};
 use super::extract::{extract_result, Extracted};
 use super::mcp::McpClient;
 use crate::engine::{Catalog, Meta};
@@ -81,6 +83,7 @@ pub(crate) struct State {
     pub aug_busy: bool,
     pub names: Option<NamesCache>,
     pub names_busy: bool,
+    pub icons_busy: bool,
 }
 
 impl State {
@@ -106,6 +109,8 @@ pub struct Provider {
 
     /// Where the full list of augment names comes from.
     pub names_url: String,
+    /// Where the augment icons are, see DEFAULT_ICONS_URL.
+    pub icons_url: String,
     /// Where each champion's augment tiers come from; {} is the champion's
     /// Data Dragon id in lowercase.
     pub augment_page_url: String,
@@ -265,7 +270,7 @@ impl ToolSpec {
     }
 }
 
-fn write_atomic(path: &Path, b: &[u8]) {
+pub(crate) fn write_atomic(path: &Path, b: &[u8]) {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
@@ -331,6 +336,7 @@ impl Provider {
             st: Mutex::new(State::default()),
             prune_once: Once::new(),
             names_url: DEFAULT_NAMES_URL.into(),
+            icons_url: DEFAULT_ICONS_URL.into(),
             augment_page_url: DEFAULT_AUGMENT_PAGE_URL.into(),
         }
     }

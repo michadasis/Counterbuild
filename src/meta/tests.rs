@@ -488,7 +488,8 @@ fn parse_augment_names_and_merge() {
     let names = parse_augment_names(
         br#"[{"id":205,"nameTRA":"ADAPt"},{"id":1205,"nameTRA":"ADAPt"},{"id":1037,"nameTRA":"First-Aid Kit"},{"id":1250,"nameTRA":"Slow And Steady"},{"id":1999,"nameTRA":""}]"#,
     )
-    .unwrap();
+    .unwrap()
+    .names;
     assert!(
         names.len() == 3 && names[&1205] == "ADAPt" && !names.contains_key(&205),
         "{names:?}"
@@ -578,6 +579,85 @@ fn fetch_augment_names() {
         Some(2),
         "disk cache not used"
     );
+}
+
+/// The augment list names each icon and its tier; the icons are fetched
+/// once and read from disk after that. Eureka and Archmage share a picture.
+#[test]
+fn fetch_augment_icons() {
+    let list = r#"[
+        {"id":1030,"nameTRA":"Eureka","rarity":"kPrismatic","augmentSmallIconPath":"/lol-game-data/assets/ASSETS/UX/Cherry/Augments/Icons/Eureka_small.png"},
+        {"id":2087,"nameTRA":"Archmage","rarity":"kPrismatic","augmentSmallIconPath":"/lol-game-data/assets/ASSETS/UX/Cherry/Augments/Icons/Eureka_small.png"},
+        {"id":1022,"nameTRA":"Deft","rarity":"kSilver","augmentSmallIconPath":"/lol-game-data/assets/ASSETS/UX/Cherry/Augments/Icons/Deft_small.png"},
+        {"id":30,"nameTRA":"Eureka","rarity":"kGold","augmentSmallIconPath":"/lol-game-data/assets/x.png"}
+    ]"#;
+    let got = parse_augment_names(list.as_bytes()).unwrap();
+    assert!(
+        got.icons.len() == 3
+            && got.icons[&1022].tier == 0
+            && got.icons[&1030].path == "assets/ux/cherry/augments/icons/eureka_small.png",
+        "{:?}",
+        got.icons
+    );
+    let hits = Arc::new(Mutex::new(Vec::new()));
+    let h = hits.clone();
+    let url = serve(move |r| {
+        h.lock().unwrap().push(r.path.clone());
+        if r.path == "/list" {
+            return Resp::ok("application/json", list);
+        }
+        let f = if r.path.contains("eureka") {
+            "eureka"
+        } else {
+            "deft"
+        };
+        Resp::ok(
+            "image/png",
+            testdata(&format!("augment_icons/{f}_small.png")),
+        )
+    });
+    let dir = temp_dir();
+    let (tx, ready) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let mut p = Provider::new(
+        "http://127.0.0.1:1",
+        &dir,
+        "test",
+        None,
+        Some(Arc::new(move || {
+            let _ = tx.lock().unwrap().send(());
+        })),
+    );
+    p.names_url = format!("{url}/list");
+    p.icons_url = format!("{url}/");
+    let p = Arc::new(p);
+    assert!(p.augment_icons().is_none());
+    let mut icons = None;
+    for _ in 0..3 {
+        ready
+            .recv_timeout(Duration::from_secs(10))
+            .expect("fetch did not finish");
+        icons = p.augment_icons();
+        if icons.is_some() {
+            break;
+        }
+    }
+    let icons = icons.expect("icons not loaded");
+    let by: HashMap<&str, &AugIcon> = icons.iter().map(|a| (a.name.as_str(), a)).collect();
+    assert!(
+        icons.len() == 3 && by["Eureka"].shared && by["Archmage"].shared && !by["Deft"].shared,
+        "{icons:?}"
+    );
+    assert_eq!(&by["Deft"].png[1..4], b"PNG");
+    let n = hits.lock().unwrap().len();
+    assert_eq!(
+        n,
+        3,
+        "the list and two pictures: {:?}",
+        hits.lock().unwrap()
+    );
+    assert!(p.augment_icons().is_some());
+    assert_eq!(hits.lock().unwrap().len(), n, "fetched again");
 }
 
 /// An excerpt of OP.GG's real ARAM Mayhem augment page for Braum: its S tier

@@ -20,7 +20,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows_future::AsyncStatus;
 
-use counterbuild::app::{OcrLine, OcrWord, ScreenReader};
+use counterbuild::app::{
+    BoardReader, OcrLine, OcrWord, ScreenReader, PANEL_H, PANEL_W, PANEL_X, PANEL_Y,
+};
+use counterbuild::render::Rgba;
 
 use super::sys::{at_full_speed, game_area, Dib};
 
@@ -287,7 +290,7 @@ pub fn pointer() -> Option<(f64, f64)> {
     Some(((pt.x - x) as f64 / w as f64, (pt.y - y) as f64 / h as f64))
 }
 
-/// Shrinks a BGRA capture by f with a bilinear filter, so screens taller than
+/// Scales a BGRA capture by f with a bilinear filter, so screens taller than
 /// 1080p cost no more to read than 1080p. The text stays as big as on a 1080p
 /// screen, which OCR reads reliably (smaller than that, short names get misread).
 fn downscale(pix: Vec<u8>, w: u32, h: u32, f: f64) -> (Vec<u8>, u32, u32) {
@@ -314,6 +317,39 @@ fn downscale(pix: Vec<u8>, w: u32, h: u32, f: f64) -> (Vec<u8>, u32, u32) {
         }
     }
     (out, nw, nh)
+}
+
+/// Captures both sides of the Tab scoreboard, where the augment icons are,
+/// while the game is the foreground window, scaled to 1080p. A couple of
+/// small strips, so it costs next to nothing when the scoreboard is closed.
+pub fn board_reader() -> BoardReader {
+    Arc::new(|| {
+        let (game, area, ok) = game_area();
+        if !ok || game != Some(unsafe { GetForegroundWindow() }) {
+            return Ok(None);
+        }
+        let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+        let s = ah as f64 / 1080.0;
+        let side = |px: f64| -> Result<Rgba, String> {
+            let x = area.left + aw / 2 + (px * s).round() as i32;
+            let y = area.top + (PANEL_Y * s).round() as i32;
+            let (w, h) = ((PANEL_W * s).round() as u32, (PANEL_H * s).round() as u32);
+            let mut pix = capture_screen(x, y, w, h)?;
+            mask_overlay(&mut pix, x, y, w, h);
+            let (pix, w, h) = if (s - 1.0).abs() > 0.01 {
+                downscale(pix, w, h, 1.0 / s)
+            } else {
+                (pix, w, h)
+            };
+            // BGRA to RGBA.
+            let pix = pix
+                .chunks_exact(4)
+                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .collect();
+            Ok(Rgba { w, h, pix })
+        };
+        Ok(Some([side(PANEL_X[0])?, side(PANEL_X[1])?]))
+    })
 }
 
 /// Converts OCR output to resolution-independent lines.

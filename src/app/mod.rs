@@ -2,6 +2,7 @@
 //! no Windows dependencies, so it can be tested anywhere.
 
 mod augments;
+mod board;
 mod config;
 mod data;
 mod history;
@@ -11,6 +12,7 @@ mod picks;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -18,6 +20,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use self::augments::read_offer;
 pub use self::augments::{augment_mode, rate_cards, OcrLine, OcrWord};
+use self::board::{read_panel, IconSet};
+pub use self::board::{PANEL_H, PANEL_W, PANEL_X, PANEL_Y};
 pub use self::config::{Config, POSITIONS};
 pub use self::data::{Data, DataIcons};
 pub use self::history::History;
@@ -42,6 +46,17 @@ pub struct Frame {
 /// window is not in front).
 pub type ScreenReader = Arc<dyn Fn() -> Result<Option<Vec<OcrLine>>, String> + Send + Sync>;
 
+/// Captures both sides of the Tab scoreboard (blue team first) where
+/// PANEL_* say, scaled to 1080p. Ok(None) when the game isn't in front.
+pub type BoardReader = Arc<dyn Fn() -> Result<Option<[Rgba; 2]>, String> + Send + Sync>;
+
+/// One player of a team, in the order the scoreboard lists them.
+#[derive(Clone, Debug, Default)]
+struct Seat {
+    key: String,
+    champion: String,
+}
+
 #[derive(Default)]
 struct LoopState {
     last_err: String,
@@ -64,6 +79,13 @@ struct AugState {
     /// The text last logged for an offer with an unread card.
     logged: String,
     picks: PickTracker,
+    board: Option<BoardReader>,
+    icons: Option<Arc<IconSet>>,
+    /// Each team's players, blue first, and the key of yours.
+    teams: [Vec<Seat>; 2],
+    me: String,
+    /// The augments read on the scoreboard this game, by player.
+    seen: HashMap<String, Vec<String>>,
 }
 
 pub struct App {
@@ -145,6 +167,11 @@ impl App {
     /// Enables reading augment cards (Windows only).
     pub fn set_screen_reader(&self, r: ScreenReader) {
         lock(&self.aug).reader = Some(r);
+    }
+
+    /// Enables reading enemy augments on the scoreboard (Windows only).
+    pub fn set_board_reader(&self, r: BoardReader) {
+        lock(&self.aug).board = Some(r);
     }
 
     /// The cursor over the game, as fractions of the part of the screen read
@@ -333,7 +360,12 @@ impl App {
             .checked_sub(Duration::from_secs_f64(g.game_data.game_time.max(0.0)))
             .unwrap_or(SystemTime::now());
         lock(&self.lp).game_start = Some(start);
-        lock(&self.aug).picks.game(start);
+        {
+            let mut st = lock(&self.aug);
+            if st.picks.game(start) {
+                st.seen.clear();
+            }
+        }
 
         let mut champ = String::new();
         let mode = mode_name(&g.game_data.game_mode, g.game_data.map_number);
@@ -385,6 +417,7 @@ impl App {
                     .augments(ch.key, &ch.id, &self.data.version())
                     .unwrap_or_default();
                 let names = self.meta.augment_names().unwrap_or_default();
+                self.prepare_board(&g);
                 res.augments = self
                     .augment_offer(meta::merge_augments(&stats, &names))
                     .unwrap_or_default();
@@ -478,6 +511,90 @@ impl App {
         None
     }
 
+    /// Loads the augment icons once and notes who sits where on the scoreboard.
+    fn prepare_board(&self, g: &engine::LiveGame) {
+        let mut st = lock(&self.aug);
+        if st.board.is_none() {
+            return;
+        }
+        if st.icons.is_none() {
+            if let Some(list) = self.meta.augment_icons() {
+                let set = IconSet::new(&list);
+                self.log(&format!(
+                    "augment icons: {} of {} can be told apart on the scoreboard",
+                    set.readable(),
+                    list.len()
+                ));
+                st.icons = Some(Arc::new(set));
+            }
+        }
+        let key = |p: &engine::LivePlayer| {
+            if p.riot_id.is_empty() {
+                p.summoner_name.clone()
+            } else {
+                p.riot_id.clone()
+            }
+        };
+        for (side, team) in ["ORDER", "CHAOS"].iter().enumerate() {
+            st.teams[side] = g
+                .all_players
+                .iter()
+                .filter(|p| p.team.eq_ignore_ascii_case(team))
+                .map(|p| Seat {
+                    key: key(p),
+                    champion: p.champion_name.clone(),
+                })
+                .collect();
+        }
+        st.me = g.me().map(key).unwrap_or_default();
+    }
+
+    /// Reads the scoreboard, if it is up, and keeps what it shows.
+    fn scan_board(&self) {
+        let (reader, icons) = {
+            let st = lock(&self.aug);
+            (st.board.clone(), st.icons.clone())
+        };
+        let (Some(reader), Some(icons)) = (reader, icons) else {
+            return;
+        };
+        let Ok(Ok(Some(panels))) =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reader()))
+        else {
+            return;
+        };
+        let rows = panels.map(|p| read_panel(&p, &icons));
+        let mut news = Vec::new();
+        {
+            let mut st = lock(&self.aug);
+            for (side, rows) in rows.iter().enumerate() {
+                for (seat, names) in st.teams[side].clone().iter().zip(rows) {
+                    if names.is_empty() {
+                        continue;
+                    }
+                    if seat.key == st.me {
+                        st.picks.confirm(names);
+                        continue;
+                    }
+                    let known = st.seen.entry(seat.key.clone()).or_default();
+                    let fresh: Vec<String> = names
+                        .iter()
+                        .filter(|n| !known.contains(n))
+                        .cloned()
+                        .collect();
+                    if !fresh.is_empty() {
+                        known.extend(fresh.iter().cloned());
+                        news.push(format!("{}: {}", seat.champion, fresh.join(", ")));
+                    }
+                }
+            }
+        }
+        if !news.is_empty() {
+            self.log(&format!("scoreboard augments: {}", news.join("; ")));
+            self.wake();
+        }
+    }
+
     fn scan(&self) {
         let reader = lock(&self.aug).reader.clone();
         let res = match reader {
@@ -511,6 +628,7 @@ impl App {
         if !log_err.is_empty() {
             self.log(&format!("augment cards: {log_err}"));
         }
+        self.scan_board();
         if got {
             self.wake();
         }

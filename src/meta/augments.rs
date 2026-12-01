@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::extract::{result_text, to_float};
-use super::opgg::{epoch, fresh, save_json, spawn_logged, Provider, RETRY_AFTER};
+use super::opgg::{epoch, fresh, save_json, spawn_logged, write_atomic, Provider, RETRY_AFTER};
 use super::repr::unquote;
 use crate::net::truncate;
 use crate::timeutil::rfc3339;
@@ -60,10 +60,31 @@ pub const DEFAULT_NAMES_URL: &str =
 /// is read once per champion per day.
 pub const DEFAULT_AUGMENT_PAGE_URL: &str = "https://op.gg/lol/modes/aram-mayhem/{}/augments";
 
+/// CommunityDragon's copy of the game files, where the icon paths in the
+/// augment list point (lowercased, without "/lol-game-data/assets/").
+pub const DEFAULT_ICONS_URL: &str =
+    "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/";
+
+/// An augment's icon: a white glyph the game tints by tier.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct IconRef {
+    /// Path under the icons URL, lowercased.
+    pub path: String,
+    /// 0 = silver, 1 = gold, 2 = prismatic.
+    pub tier: u8,
+}
+
+/// The cache layout. Older caches have no icons and are fetched again.
+const NAMES_CACHE_VERSION: u32 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct NamesCache {
     #[serde(default)]
+    pub v: u32,
+    #[serde(default)]
     pub names: BTreeMap<i32, String>,
+    #[serde(default)]
+    pub icons: BTreeMap<i32, IconRef>,
     #[serde(default = "epoch", with = "rfc3339")]
     pub fetched: SystemTime,
 }
@@ -71,26 +92,70 @@ pub(crate) struct NamesCache {
 const AUG_TOOL: &str = "lol_list_aram_augments";
 const LIMIT: u64 = 16 << 20;
 
+/// What cherry-augments.json lists.
+pub(crate) struct AugmentList {
+    pub names: BTreeMap<i32, String>,
+    pub icons: BTreeMap<i32, IconRef>,
+}
+
 /// Reads cherry-augments.json. Arena augments have ids below 1000; ARAM
 /// Mayhem ones are 1000 and up, the same ids OP.GG uses.
-pub(crate) fn parse_augment_names(b: &[u8]) -> Result<BTreeMap<i32, String>, String> {
+pub(crate) fn parse_augment_names(b: &[u8]) -> Result<AugmentList, String> {
     #[derive(Deserialize)]
     struct A {
         #[serde(default)]
         id: i32,
         #[serde(default, rename = "nameTRA")]
         name: Option<String>,
+        #[serde(default, rename = "augmentSmallIconPath")]
+        icon: String,
+        #[serde(default)]
+        rarity: String,
     }
     let list: Vec<A> = serde_json::from_slice(b).map_err(|e| e.to_string())?;
-    let names: BTreeMap<i32, String> = list
-        .into_iter()
-        .filter_map(|a| Some((a.id, a.name?.trim().to_string())))
-        .filter(|(id, n)| *id >= 1000 && !n.is_empty())
-        .collect();
+    let mut names = BTreeMap::new();
+    let mut icons = BTreeMap::new();
+    for a in list {
+        let Some(n) = a.name.map(|n| n.trim().to_string()) else {
+            continue;
+        };
+        if a.id < 1000 || n.is_empty() {
+            continue;
+        }
+        let tier = match a.rarity.as_str() {
+            "kSilver" => Some(0),
+            "kGold" => Some(1),
+            "kPrismatic" => Some(2),
+            _ => None,
+        };
+        let path = a.icon.to_lowercase();
+        if let (Some(path), Some(tier)) = (path.strip_prefix("/lol-game-data/assets/"), tier) {
+            icons.insert(
+                a.id,
+                IconRef {
+                    path: path.into(),
+                    tier,
+                },
+            );
+        }
+        names.insert(a.id, n);
+    }
     if names.is_empty() {
         return Err("no ARAM Mayhem augments in the list".into());
     }
-    Ok(names)
+    Ok(AugmentList { names, icons })
+}
+
+/// One augment's icon, read from the cache.
+#[derive(Clone, Debug)]
+pub struct AugIcon {
+    pub id: i32,
+    pub name: String,
+    pub tier: u8,
+    pub png: Vec<u8>,
+    /// Other augments of its tier use the same picture, so it can't tell
+    /// them apart.
+    pub shared: bool,
 }
 
 /// Combines the full name list with OP.GG's stats: every augment gets a name
@@ -347,7 +412,10 @@ impl Provider {
                 }
             }
         }
-        let is_fresh = st.names.as_ref().is_some_and(|c| fresh(c.fetched));
+        let is_fresh = st
+            .names
+            .as_ref()
+            .is_some_and(|c| fresh(c.fetched) && c.v == NAMES_CACHE_VERSION);
         let start = !is_fresh && !st.names_busy && st.may_retry("names");
         if start {
             st.names_busy = true;
@@ -373,10 +441,12 @@ impl Provider {
                 drop(st);
                 self.log(&format!("augment names: {e}"));
             }
-            Ok(names) => {
+            Ok(AugmentList { names, icons }) => {
                 let n = names.len();
                 let c = NamesCache {
+                    v: NAMES_CACHE_VERSION,
                     names,
+                    icons,
                     fetched: SystemTime::now(),
                 };
                 let _ = std::fs::create_dir_all(&self.dir);
@@ -386,6 +456,86 @@ impl Provider {
                 self.log(&format!("augment names: {n} ARAM Mayhem augments"));
                 self.ready();
             }
+        }
+    }
+
+    fn icon_file(&self, path: &str) -> PathBuf {
+        self.dir.join("augment_icons").join(path.replace('/', "_"))
+    }
+
+    /// Every augment's icon (None until they are all downloaded). They are
+    /// fetched once, in the background, and kept with the other data.
+    pub fn augment_icons(self: &Arc<Self>) -> Option<Vec<AugIcon>> {
+        self.augment_names()?;
+        let mut st = self.state();
+        let c = st.names.as_ref()?;
+        let mut uses: BTreeMap<(&str, u8), usize> = BTreeMap::new();
+        for r in c.icons.values() {
+            *uses.entry((&r.path, r.tier)).or_default() += 1;
+        }
+        let missing: Vec<String> = c
+            .icons
+            .values()
+            .map(|r| r.path.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|p| !self.icon_file(p).exists())
+            .collect();
+        if missing.is_empty() {
+            let out = c
+                .icons
+                .iter()
+                .filter_map(|(&id, r)| {
+                    Some(AugIcon {
+                        id,
+                        name: c.names.get(&id)?.clone(),
+                        tier: r.tier,
+                        png: std::fs::read(self.icon_file(&r.path)).ok()?,
+                        shared: uses[&(r.path.as_str(), r.tier)] > 1,
+                    })
+                })
+                .collect();
+            return Some(out);
+        }
+        if !st.icons_busy && st.may_retry("icons") {
+            st.icons_busy = true;
+            drop(st);
+            let p = self.clone();
+            spawn_logged(self.logf.clone(), "augment icons", move || {
+                p.fetch_icons(missing)
+            });
+        }
+        None
+    }
+
+    fn fetch_icons(&self, paths: Vec<String>) {
+        let _ = std::fs::create_dir_all(self.dir.join("augment_icons"));
+        let mut failed = 0;
+        let mut last_err = String::new();
+        for p in &paths {
+            let url = format!("{}{p}", self.icons_url);
+            match crate::net::get(&self.http, &url, &self.agent, 1 << 20) {
+                Ok(b) => write_atomic(&self.icon_file(p), &b),
+                Err(e) => {
+                    failed += 1;
+                    last_err = e;
+                }
+            }
+        }
+        let mut st = self.state();
+        st.icons_busy = false;
+        if failed > 0 {
+            st.retry_at
+                .insert("icons".into(), Instant::now() + RETRY_AFTER);
+            drop(st);
+            self.log(&format!(
+                "augment icons: {failed} of {} failed: {last_err}",
+                paths.len()
+            ));
+        } else {
+            drop(st);
+            self.log(&format!("augment icons: {} downloaded", paths.len()));
+            self.ready();
         }
     }
 

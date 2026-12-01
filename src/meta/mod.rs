@@ -7,7 +7,10 @@ mod mcp;
 mod opgg;
 mod repr;
 
-pub use augments::{merge_augments, Augment, DEFAULT_AUGMENT_PAGE_URL, DEFAULT_NAMES_URL};
+pub use augments::{
+    merge_augments, AugIcon, Augment, IconRef, DEFAULT_AUGMENT_PAGE_URL, DEFAULT_ICONS_URL,
+    DEFAULT_NAMES_URL,
+};
 pub use opgg::{Logf, Provider, Request};
 
 #[cfg(test)]

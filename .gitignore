@@ -2,3 +2,4 @@ Counterbuild.exe
 *.png
 !testdata/*.png
 target/
+!testdata/augment_icons/*.png

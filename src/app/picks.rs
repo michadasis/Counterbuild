@@ -38,8 +38,8 @@ pub(crate) struct PickTracker {
 
 impl PickTracker {
     /// Starts over when this is another game than the last one (a game's
-    /// start time stays the same through a reconnect).
-    pub fn game(&mut self, start: SystemTime) {
+    /// start time stays the same through a reconnect), and says so.
+    pub fn game(&mut self, start: SystemTime) -> bool {
         let same = self.game.is_some_and(|g| {
             let d = g.duration_since(start).unwrap_or_else(|e| e.duration());
             d < Duration::from_secs(60)
@@ -49,6 +49,28 @@ impl PickTracker {
                 game: Some(start),
                 ..Default::default()
             };
+        }
+        !same
+    }
+
+    /// Your augments as the scoreboard shows them: a pick read wrong takes
+    /// the name shown if it was one of its cards, and one never seen is added.
+    pub fn confirm(&mut self, shown: &[String]) {
+        for n in shown {
+            if self.picks.iter().any(|p| &p.name == n) {
+                continue;
+            }
+            let fix = self
+                .picks
+                .iter()
+                .position(|p| p.offer.contains(n) && !shown.contains(&p.name));
+            match fix {
+                Some(i) => self.picks[i].name = n.clone(),
+                None => self.picks.push(Picked {
+                    name: n.clone(),
+                    offer: vec![n.clone()],
+                }),
+            }
         }
     }
 
@@ -216,9 +238,30 @@ mod tests {
         t.set(1, Some("Typhoon"));
         t.set(0, None);
         assert_eq!(names(&t), ["Typhoon"]);
-        t.game(start + Duration::from_secs(5)); // the same game, reconnected
+        assert!(!t.game(start + Duration::from_secs(5))); // the same game, reconnected
         assert_eq!(names(&t), ["Typhoon"]);
-        t.game(start + Duration::from_secs(3000));
+        assert!(t.game(start + Duration::from_secs(3000)));
         assert!(t.picks.is_empty() && t.cards.is_empty());
+    }
+
+    #[test]
+    fn scoreboard_corrects_picks() {
+        let mut t = PickTracker::default();
+        t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        t.pointer(0.25, 0.5);
+        t.missed();
+        t.missed();
+        t.seen(offer(&["Tank Engine", "ADAPt", "Firebrand"]));
+        t.missed();
+        t.missed(); // the cursor was never on a card
+        let shown = [
+            "Eureka".to_string(),
+            "ADAPt".to_string(),
+            "Deft".to_string(),
+        ];
+        t.confirm(&shown);
+        assert_eq!(names(&t), ["Eureka", "ADAPt", "Deft"]);
+        t.confirm(&shown);
+        assert_eq!(t.picks.len(), 3, "nothing new the second time");
     }
 }
