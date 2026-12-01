@@ -85,7 +85,8 @@ struct AugState {
     teams: [Vec<Seat>; 2],
     me: String,
     /// The augments read on the scoreboard this game, by player.
-    seen: HashMap<String, Vec<String>>,
+    /// Each is the names one icon can be (several when they look the same).
+    seen: HashMap<String, Vec<Vec<String>>>,
 }
 
 pub struct App {
@@ -526,8 +527,8 @@ impl App {
             if let Some(list) = self.meta.augment_icons() {
                 let set = IconSet::new(&list);
                 self.log(&format!(
-                    "augment icons: {} of {} can be told apart on the scoreboard",
-                    set.readable(),
+                    "augment icons: {} of {} look like no other on the scoreboard",
+                    set.unique(),
                     list.len()
                 ));
                 st.icons = Some(Arc::new(set));
@@ -573,23 +574,24 @@ impl App {
         {
             let mut st = lock(&self.aug);
             for (side, rows) in rows.iter().enumerate() {
-                for (seat, names) in st.teams[side].clone().iter().zip(rows) {
-                    if names.is_empty() {
+                for (seat, augs) in st.teams[side].clone().iter().zip(rows) {
+                    if augs.is_empty() {
                         continue;
                     }
                     if seat.key == st.me {
-                        st.picks.confirm(names);
+                        st.picks.confirm(augs);
                         continue;
                     }
                     let known = st.seen.entry(seat.key.clone()).or_default();
-                    let fresh: Vec<String> = names
+                    let fresh: Vec<Vec<String>> = augs
                         .iter()
-                        .filter(|n| !known.contains(n))
+                        .filter(|a| !known.contains(a))
                         .cloned()
                         .collect();
                     if !fresh.is_empty() {
                         known.extend(fresh.iter().cloned());
-                        news.push(format!("{}: {}", seat.champion, fresh.join(", ")));
+                        let names: Vec<String> = fresh.iter().map(|a| a.join(" or ")).collect();
+                        news.push(format!("{}: {}", seat.champion, names.join(", ")));
                     }
                 }
             }

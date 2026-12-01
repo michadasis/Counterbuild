@@ -1182,6 +1182,7 @@ fn upgrade_augments() {
     assert!(reasons_of(&r, "Lich Bane").contains(&"with Upgrade Sheen".to_string()));
 }
 
+/// Enemy augments by player; "A | B" is an icon that can be either.
 fn rec_vs(g: &LiveGame, enemy: &[(&str, &[&str])]) -> Result {
     CAT.recommend(
         g,
@@ -1189,7 +1190,13 @@ fn rec_vs(g: &LiveGame, enemy: &[(&str, &[&str])]) -> Result {
             max_items: 200,
             enemy_augments: enemy
                 .iter()
-                .map(|(k, a)| (k.to_string(), a.iter().map(|s| s.to_string()).collect()))
+                .map(|(k, a)| {
+                    let slots = a
+                        .iter()
+                        .map(|s| s.split(" | ").map(String::from).collect())
+                        .collect();
+                    (k.to_string(), slots)
+                })
                 .collect(),
             ..Default::default()
         },
@@ -1236,6 +1243,30 @@ fn enemy_augment_counters() {
         score_of(&r, "Zhonya's Hourglass"),
         score_of(&base, "Zhonya's Hourglass")
     );
+
+    // An icon that can be either of two healing augments counts as one,
+    // named as both; a look-alike that does nothing counts half.
+    let both = rec_vs(
+        &g,
+        &[
+            ("P2#EUW", &["Goredrink | Ocean Soul", "Vampirism"]),
+            ("P0#EUW", &["Perseverance", "Soul Eater"]),
+        ],
+    );
+    let why = reasons_of(&both, "Morellonomicon");
+    assert!(
+        why.iter()
+            .any(|s| s.contains("Jinx (Goredrink or Ocean Soul, Vampirism)")),
+        "{why:?}"
+    );
+    let half = rec_vs(&g, &[("P2#EUW", &["Vampirism | Tooth Fairy"])]);
+    let full = rec_vs(&g, &[("P2#EUW", &["Vampirism"])]);
+    let (b, h, f) = (
+        score_of(&base, "Morellonomicon"),
+        score_of(&half, "Morellonomicon"),
+        score_of(&full, "Morellonomicon"),
+    );
+    assert!(b < h && h < f, "{b} {h} {f}");
 
     // Unknown augments and augments of my own team change nothing.
     assert_eq!(

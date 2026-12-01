@@ -582,7 +582,8 @@ fn fetch_augment_names() {
 }
 
 /// The augment list names each icon and its tier; the icons are fetched
-/// once and read from disk after that. Eureka and Archmage share a picture.
+/// once and read from disk after that. Eureka and Archmage share a picture,
+/// fetched once.
 #[test]
 fn fetch_augment_icons() {
     let list = r#"[
@@ -613,7 +614,9 @@ fn fetch_augment_icons() {
         };
         Resp::ok(
             "image/png",
-            testdata(&format!("augment_icons/{f}_small.png")),
+            testdata(&format!(
+                "augment_icons/assets_ux_cherry_augments_icons_{f}_small.png"
+            )),
         )
     });
     let dir = temp_dir();
@@ -645,7 +648,7 @@ fn fetch_augment_icons() {
     let icons = icons.expect("icons not loaded");
     let by: HashMap<&str, &AugIcon> = icons.iter().map(|a| (a.name.as_str(), a)).collect();
     assert!(
-        icons.len() == 3 && by["Eureka"].shared && by["Archmage"].shared && !by["Deft"].shared,
+        icons.len() == 3 && by["Eureka"].png == by["Archmage"].png && by["Deft"].tier == 0,
         "{icons:?}"
     );
     assert_eq!(&by["Deft"].png[1..4], b"PNG");

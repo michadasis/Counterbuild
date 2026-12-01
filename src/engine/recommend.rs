@@ -22,8 +22,9 @@ pub struct Options {
     pub meta: Option<Meta>,
     /// The augments the player took (ARAM Mayhem), by name.
     pub augments: Vec<String>,
-    /// Enemy augments by player (riot id, or summoner name without one).
-    pub enemy_augments: HashMap<String, Vec<String>>,
+    /// Enemy augments by player (riot id, or summoner name without one),
+    /// each as the names its icon on the scoreboard can be.
+    pub enemy_augments: HashMap<String, Vec<Vec<String>>>,
 }
 
 /// What players most often build on a champion, from a stats site.

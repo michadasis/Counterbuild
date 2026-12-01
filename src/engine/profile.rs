@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::augments::{threat, Threat};
+use super::augments::{read_threat, Threat};
 use super::catalog::{Catalog, Item};
 use super::features::*;
 use super::game::{LiveGame, LiveItem, LivePlayer};
@@ -53,8 +53,8 @@ pub struct EnemyProfile {
     /// Normalized, sums to 1 across enemies.
     pub threat: f64,
     pub fed: bool,
-    /// Their augments (ARAM Mayhem) that change how they fight.
-    pub(crate) augments: Vec<&'static Threat>,
+    /// Their augments (ARAM Mayhem) that change how they fight, named.
+    pub(crate) augments: Vec<(String, Threat)>,
 }
 
 /// The threat-weighted summary of the enemy team.
@@ -141,7 +141,7 @@ impl Catalog {
             .any(|li| self.item(li.item_id).is_some_and(|it| it.feat & f != 0))
     }
 
-    fn profile_enemy(&self, p: &LivePlayer, augments: &[String]) -> EnemyProfile {
+    fn profile_enemy(&self, p: &LivePlayer, augments: &[Vec<String>]) -> EnemyProfile {
         let ch = self.champion(p.champ_id());
         let mut e = EnemyProfile {
             champ_id: p.champ_id().to_string(),
@@ -230,8 +230,8 @@ impl Catalog {
         }
         heal += ((it[ST_LIFE_STEAL] + it[ST_OMNIVAMP]) / 40.0).min(0.3) + extra_heal.min(0.25);
         shield += extra_shield.min(0.3) + it[ST_HEAL_SHIELD] / 100.0;
-        e.augments = augments.iter().filter_map(|a| threat(a)).collect();
-        let aug = |f: fn(&Threat) -> f64| e.augments.iter().map(|t| f(t)).sum::<f64>();
+        e.augments = augments.iter().filter_map(|a| read_threat(a)).collect();
+        let aug = |f: fn(&Threat) -> f64| e.augments.iter().map(|t| f(&t.1)).sum::<f64>();
         let (a_heal, a_shield, a_tank, a_auto, a_burst, a_crit) = (
             aug(|t| t.heal),
             aug(|t| t.shield),
@@ -274,12 +274,13 @@ impl Catalog {
 
     /// Profiles every enemy and summarizes the team. me is the index of the
     /// player in g.all_players; augments are the enemies' augments by
-    /// player (riot id, or summoner name without one).
+    /// player (riot id, or summoner name without one), each as the names it
+    /// can be.
     pub fn build_context(
         &self,
         g: &LiveGame,
         me: usize,
-        augments: &HashMap<String, Vec<String>>,
+        augments: &HashMap<String, Vec<Vec<String>>>,
     ) -> Context {
         let mut ctx = Context {
             game_minutes: g.game_data.game_time / 60.0,
@@ -382,8 +383,8 @@ impl Context {
                 let names: Vec<&str> = e
                     .augments
                     .iter()
-                    .filter(|t| f(t) > 0.0)
-                    .map(|t| t.name)
+                    .filter(|t| f(&t.1) > 0.0)
+                    .map(|t| t.0.as_str())
                     .collect();
                 (!names.is_empty()).then(|| format!("{} ({})", e.name, names.join(", ")))
             })

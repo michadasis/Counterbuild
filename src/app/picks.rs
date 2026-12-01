@@ -53,23 +53,29 @@ impl PickTracker {
         !same
     }
 
-    /// Your augments as the scoreboard shows them: a pick read wrong takes
-    /// the name shown if it was one of its cards, and one never seen is added.
-    pub fn confirm(&mut self, shown: &[String]) {
-        for n in shown {
-            if self.picks.iter().any(|p| &p.name == n) {
+    /// Your augments as the scoreboard shows them, each as the names its icon
+    /// can be. A pick whose offer had exactly one of those names takes it, so
+    /// a wrong guess from the cursor is fixed and look-alikes are told apart;
+    /// an augment that matches no pick is added when its icon is its own.
+    pub fn confirm(&mut self, shown: &[Vec<String>]) {
+        for names in shown {
+            if self.picks.iter().any(|p| names.contains(&p.name)) {
                 continue;
             }
-            let fix = self
-                .picks
-                .iter()
-                .position(|p| p.offer.contains(n) && !shown.contains(&p.name));
-            match fix {
-                Some(i) => self.picks[i].name = n.clone(),
-                None => self.picks.push(Picked {
+            let fix = self.picks.iter().position(|p| {
+                p.offer.iter().filter(|o| names.contains(o)).count() == 1
+                    && !shown.iter().any(|s| s.contains(&p.name))
+            });
+            match (fix, names.as_slice()) {
+                (Some(i), _) => {
+                    let p = &mut self.picks[i];
+                    p.name = p.offer.iter().find(|o| names.contains(o)).unwrap().clone();
+                }
+                (None, [n]) => self.picks.push(Picked {
                     name: n.clone(),
                     offer: vec![n.clone()],
                 }),
+                (None, _) => {}
             }
         }
     }
@@ -254,10 +260,12 @@ mod tests {
         t.seen(offer(&["Tank Engine", "ADAPt", "Firebrand"]));
         t.missed();
         t.missed(); // the cursor was never on a card
+        let v = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let shown = [
-            "Eureka".to_string(),
-            "ADAPt".to_string(),
-            "Deft".to_string(),
+            v(&["Eureka", "Archmage"]), // the hourglass both use
+            v(&["ADAPt", "Upgrade Immolate"]),
+            v(&["Deft"]),
+            v(&["Bread And Butter", "Zealot"]),
         ];
         t.confirm(&shown);
         assert_eq!(names(&t), ["Eureka", "ADAPt", "Deft"]);

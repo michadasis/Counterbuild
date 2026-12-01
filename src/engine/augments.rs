@@ -490,8 +490,36 @@ static THREATS: &[Threat] = &[
     },
 ];
 
-pub(crate) fn threat(name: &str) -> Option<&'static Threat> {
+fn threat(name: &str) -> Option<&'static Threat> {
     THREATS.iter().find(|t| t.name.eq_ignore_ascii_case(name))
+}
+
+/// What an augment read on the scoreboard adds, given the names its icon
+/// can be: their average, since it is only one of them. None when none of
+/// them changes anything. The label names them ("Goredrink or Ocean Soul").
+pub(crate) fn read_threat(names: &[String]) -> Option<(String, Threat)> {
+    let known: Vec<&Threat> = names.iter().filter_map(|n| threat(n)).collect();
+    if known.is_empty() {
+        return None;
+    }
+    let n = names.len() as f64;
+    let avg = |f: fn(&Threat) -> f64| known.iter().map(|t| f(t)).sum::<f64>() / n;
+    let t = Threat {
+        heal: avg(|t| t.heal),
+        shield: avg(|t| t.shield),
+        tank: avg(|t| t.tank),
+        auto: avg(|t| t.auto),
+        burst: avg(|t| t.burst),
+        crit: avg(|t| t.crit),
+        ..T
+    };
+    let label = match names {
+        [a] => a.clone(),
+        [a, b] => format!("{a} or {b}"),
+        [a, ..] => format!("{a} or similar"),
+        [] => unreachable!(),
+    };
+    Some((label, t))
 }
 
 /// How much more an "Upgrade <item>" augment makes its item worth.

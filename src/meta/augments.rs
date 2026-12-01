@@ -153,9 +153,6 @@ pub struct AugIcon {
     pub name: String,
     pub tier: u8,
     pub png: Vec<u8>,
-    /// Other augments of its tier use the same picture, so it can't tell
-    /// them apart.
-    pub shared: bool,
 }
 
 /// Combines the full name list with OP.GG's stats: every augment gets a name
@@ -469,10 +466,6 @@ impl Provider {
         self.augment_names()?;
         let mut st = self.state();
         let c = st.names.as_ref()?;
-        let mut uses: BTreeMap<(&str, u8), usize> = BTreeMap::new();
-        for r in c.icons.values() {
-            *uses.entry((&r.path, r.tier)).or_default() += 1;
-        }
         let missing: Vec<String> = c
             .icons
             .values()
@@ -491,7 +484,6 @@ impl Provider {
                         name: c.names.get(&id)?.clone(),
                         tier: r.tier,
                         png: std::fs::read(self.icon_file(&r.path)).ok()?,
-                        shared: uses[&(r.path.as_str(), r.tier)] > 1,
                     })
                 })
                 .collect();

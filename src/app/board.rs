@@ -1,12 +1,12 @@
 //! Reads the augments on the Tab scoreboard (ARAM Mayhem). It shows them as
-//! icons only, so each one is matched against the augment icons: a white
-//! glyph the game tints by tier.
+//! icons only, so each one is matched against the augment icons.
 //!
-//! Mayhem draws most augments with a few shared glyphs (an anvil for item
-//! augments, a starburst for damage, a shield for resilience) inside a ring
-//! that differs from augment to augment. At scoreboard size the ring is a
-//! couple of pixels wide, so it counts double, and icons that still look
-//! alike are never named: about half of them can be read.
+//! The scoreboard draws only an icon's glyph, tinted by tier: the ring
+//! around it in the icon files is almost invisible there. Mayhem reuses its
+//! glyphs (an anvil for item augments, a starburst for damage, a shield for
+//! resilience), so a slot often shows one of a few augments that look the
+//! same. Then it reads as that group, which still says what kind of augment
+//! it is; the card you picked it from tells your own ones apart.
 
 use crate::meta::AugIcon;
 use crate::render::Rgba;
@@ -14,27 +14,27 @@ use crate::render::Rgba;
 /// Glyphs are compared at this size.
 const N: usize = 16;
 type Vector = [f32; N * N];
-/// How much more the ring around the glyph counts than the glyph.
-const RING_WEIGHT: f32 = 2.0;
-/// A slot matches an icon above this correlation, and only with a clear lead
-/// over the next best icon.
+/// The dim ring around a glyph is cut away below this share of its brightness.
+const CUT: f32 = 0.55;
+/// A slot matches above this correlation, and only with a clear lead over
+/// the best icon that doesn't look the same.
 const MIN_SCORE: f32 = 0.72;
 const MIN_LEAD: f32 = 0.06;
-/// Icons of one tier this alike can't be told apart.
+/// Icons of one tier this alike look the same on the scoreboard.
 const ALIKE: f32 = 0.92;
 
 struct Glyph {
     name: String,
     tier: u8,
-    /// Another icon of its tier looks the same.
-    alike: bool,
     v: Vector,
+    /// The icons of its tier that look the same, itself included.
+    group: Vec<usize>,
 }
 
 /// The icons to match against, ready for comparing.
 pub struct IconSet {
     glyphs: Vec<Glyph>,
-    /// The average icon: what they all share says nothing about which one it is.
+    /// The average glyph: what they all share says nothing about which one it is.
     mean: Vector,
 }
 
@@ -56,7 +56,7 @@ fn unit_diff(a: &Vector, b: &Vector) -> Option<Vector> {
 }
 
 /// The square of side size at (x0, y0), sampled into an N x N grid of
-/// brightness, its ring weighted, made zero mean and unit length.
+/// glyph coverage (0..1), made zero mean and unit length.
 fn sample(
     w: u32,
     h: u32,
@@ -82,12 +82,7 @@ fn sample(
                     sum += at(x as u32, y as u32);
                 }
             }
-            let (dx, dy) = (
-                gx as f32 + 0.5 - N as f32 / 2.0,
-                gy as f32 + 0.5 - N as f32 / 2.0,
-            );
-            let ring = (dx * dx + dy * dy).sqrt() > 0.3 * N as f32;
-            v[gy * N + gx] = sum / (K * K) as f32 * if ring { RING_WEIGHT } else { 1.0 };
+            v[gy * N + gx] = sum / (K * K) as f32;
         }
     }
     let mean = v.iter().sum::<f32>() / v.len() as f32;
@@ -95,6 +90,11 @@ fn sample(
         *x -= mean;
     }
     unit_diff(&v, &[0.0; N * N])
+}
+
+/// Brightness 0..1 as glyph coverage: top is the glyph's own brightness.
+fn coverage(l: f32, top: f32) -> f32 {
+    ((l / top - CUT) / (1.0 - CUT)).clamp(0.0, 1.0)
 }
 
 fn luma(img: &Rgba, x: u32, y: u32) -> f32 {
@@ -136,12 +136,13 @@ impl IconSet {
                 // Premultiplied, so a white glyph's brightness is its coverage.
                 let img = Rgba::from_png(&a.png)?;
                 let side = img.w.min(img.h) as f64;
-                let v = sample(img.w, img.h, |x, y| luma(&img, x, y), 0.0, 0.0, side)?;
+                let at = |x, y| coverage(luma(&img, x, y), 1.0);
+                let v = sample(img.w, img.h, at, 0.0, 0.0, side)?;
                 Some(Glyph {
                     name: a.name.clone(),
                     tier: a.tier,
-                    alike: a.shared,
                     v,
+                    group: Vec::new(),
                 })
             })
             .collect();
@@ -158,40 +159,40 @@ impl IconSet {
             }
             None => false,
         });
-        let alike: Vec<bool> = glyphs
+        let groups: Vec<Vec<usize>> = glyphs
             .iter()
             .map(|g| {
-                glyphs
-                    .iter()
-                    .any(|o| o.tier == g.tier && o.name != g.name && dot(&o.v, &g.v) > ALIKE)
+                (0..glyphs.len())
+                    .filter(|&j| glyphs[j].tier == g.tier && dot(&glyphs[j].v, &g.v) > ALIKE)
+                    .collect()
             })
             .collect();
-        for (g, a) in glyphs.iter_mut().zip(alike) {
-            g.alike |= a;
+        for (g, group) in glyphs.iter_mut().zip(groups) {
+            g.group = group;
         }
         IconSet { glyphs, mean }
     }
 
-    /// How many icons can be told apart from the others.
-    pub fn readable(&self) -> usize {
-        self.glyphs.iter().filter(|g| !g.alike).count()
+    /// How many icons look like no other.
+    pub fn unique(&self) -> usize {
+        self.glyphs.iter().filter(|g| g.group.len() == 1).count()
     }
 
-    /// The augment whose icon is in the square of side size around (cx, cy)
-    /// of img, searching a few pixels around it, or None when no icon matches
-    /// clearly. Only icons of the tier the slot's color shows are compared.
-    pub fn read_slot(&self, img: &Rgba, cx: f64, cy: f64, size: f64) -> Option<&str> {
+    /// The augments the icon in the box of side size around (cx, cy) of img
+    /// can be: one name, or the few whose icons look the same. None when no
+    /// icon matches clearly. A few pixels around it are searched, and only
+    /// icons of the tier the box shows are compared.
+    pub fn read_slot(&self, img: &Rgba, cx: f64, cy: f64, size: f64) -> Option<Vec<String>> {
         let tier = slot_tier(img, cx, cy, size)?;
-        // Brightness as a share of the glyph's, whatever its tint.
+        let size = size * GLYPH;
         let mut ls: Vec<f32> = pixels(img, cx, cy, size).iter().map(lum).collect();
         ls.sort_by(|a, b| b.total_cmp(a));
         let top = (ls.get(ls.len() / 20).copied()? / 255.0).max(0.05);
-        let at = |x: u32, y: u32| (luma(img, x, y) / top).min(1.0);
-        let r = (size * 0.2).round() as i32;
+        let at = |x: u32, y: u32| coverage(luma(img, x, y), top);
         let mut samples = Vec::new();
-        for dy in -r..=r {
-            for dx in -r..=r {
-                for s in [0.92, 1.0] {
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                for s in [0.9, 1.0, 1.1] {
                     let sz = size * s;
                     let (x0, y0) = (cx + dx as f64 - sz / 2.0, cy + dy as f64 - sz / 2.0);
                     if let Some(v) =
@@ -203,40 +204,52 @@ impl IconSet {
             }
         }
         // The best score of each icon over the positions tried.
-        let mut best: Vec<(f32, &Glyph)> = self
-            .glyphs
-            .iter()
-            .filter(|g| g.tier == tier)
-            .map(|g| {
-                let s = samples
-                    .iter()
-                    .map(|v| dot(v, &g.v))
-                    .fold(f32::MIN, f32::max);
-                (s, g)
+        let scores: Vec<(usize, f32)> = (0..self.glyphs.len())
+            .filter(|&i| self.glyphs[i].tier == tier)
+            .map(|i| {
+                let v = &self.glyphs[i].v;
+                let s = samples.iter().map(|x| dot(x, v)).fold(f32::MIN, f32::max);
+                (i, s)
             })
             .collect();
-        best.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let (s1, g1) = *best.first()?;
-        // The runner-up with another picture (a shared one scores the same).
-        let s2 = best
+        let &(best, s1) = scores.iter().max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let group = &self.glyphs[best].group;
+        let s2 = scores
             .iter()
-            .skip(1)
-            .find(|(_, g)| g.v != g1.v)
-            .map_or(0.0, |b| b.0);
-        (s1 >= MIN_SCORE && s1 - s2 >= MIN_LEAD && !g1.alike).then_some(g1.name.as_str())
+            .filter(|(i, _)| !group.contains(i))
+            .map(|s| s.1)
+            .fold(0.0, f32::max);
+        (s1 >= MIN_SCORE && s1 - s2 >= MIN_LEAD)
+            .then(|| group.iter().map(|&i| self.glyphs[i].name.clone()).collect())
     }
 }
 
-/// The tier a slot's tint shows: grey for silver, beige for gold, pink or
-/// purple for prismatic. None when the slot has no bright glyph of those
-/// colors on a dark square.
+/// The tier of the icon in the box of side size around (cx, cy): prismatic
+/// boxes have a purple frame, and the glyph's tint tells silver (grey) from
+/// gold (beige). None when the box has no bright glyph on a dark square.
 fn slot_tier(img: &Rgba, cx: f64, cy: f64, size: f64) -> Option<u8> {
-    let mut px = pixels(img, cx, cy, size);
+    let frame: Vec<[f32; 3]> = pixels(img, cx, cy, size)
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let side = size as usize;
+            let (x, y) = (i % side, i / side);
+            x.min(y).min(side - 1 - x).min(side - 1 - y) < 2
+        })
+        .map(|p| p.1)
+        .collect();
+    let n = frame.len().max(1) as f32;
+    let [fr, fg, fb] = frame
+        .iter()
+        .fold([0.0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]])
+        .map(|c| c / n);
+    let purple = fb > 45.0 && fb - fg > 10.0 && fr >= fg - 2.0;
+    let mut px = pixels(img, cx, cy, size * GLYPH);
     if px.len() < 16 {
         return None;
     }
     px.sort_by(|a, b| lum(b).total_cmp(&lum(a)));
-    let glyph = &px[..px.len() / 6];
+    let glyph = &px[..px.len() / 12];
     let n = glyph.len() as f32;
     let [r, g, b] = glyph
         .iter()
@@ -246,6 +259,9 @@ fn slot_tier(img: &Rgba, cx: f64, cy: f64, size: f64) -> Option<u8> {
     let dark = lum(&px[px.len() * 3 / 4]);
     if mx < 90.0 || mx - dark < 50.0 {
         return None;
+    }
+    if purple {
+        return Some(2);
     }
     if (mx - mn) / mx < 0.12 {
         return Some(0);
@@ -257,11 +273,7 @@ fn slot_tier(img: &Rgba, cx: f64, cy: f64, size: f64) -> Option<u8> {
     } else {
         60.0 * ((r - g) / (mx - mn) + 4.0)
     };
-    match hue {
-        h if (15.0..=65.0).contains(&h) => Some(1),
-        h if (250.0..=345.0).contains(&h) => Some(2),
-        _ => None,
-    }
+    (15.0..=65.0).contains(&hue).then_some(1)
 }
 
 /// Where each team's side of the scoreboard is captured, in pixels of a
@@ -270,38 +282,38 @@ pub const PANEL_X: [f64; 2] = [-850.0, 410.0];
 pub const PANEL_Y: f64 = 340.0;
 pub const PANEL_W: f64 = 150.0;
 pub const PANEL_H: f64 = 420.0;
-/// The first row of icons, the step between rows of players, and where the
-/// icons sit in a row: three on top and one below, about 24 px each.
-const FIRST_ROW: f64 = 372.0;
+/// Each player's augments are in a grid of 3 x 2 boxes, 27 px wide and 29 px
+/// apart: the first three on top, the fourth under the first. FIRST_ROW is
+/// the top of the first player's boxes, ICON_X their left edge in the panel.
+/// Measured on a 1080p screenshot.
+const FIRST_ROW: f64 = 368.0;
 const ROW_STEP: f64 = 76.0;
 const ICON_X: f64 = 30.0;
-const ICON: f64 = 24.0;
-const ICON_STEP: f64 = 31.0;
+const ICON: f64 = 27.0;
+const ICON_STEP: f64 = 29.0;
+const BELOW: f64 = 31.0;
 const ROWS: usize = 5;
+/// The glyph's square inside its box, as a share of the box.
+const GLYPH: f64 = 0.8;
 
-/// The augments on one side of the scoreboard, captured at PANEL_* and
-/// scaled to 1080p: for each row of players, the names read in it. Empty
-/// when the scoreboard isn't up.
-pub fn read_panel(img: &Rgba, set: &IconSet) -> Vec<Vec<String>> {
+/// What one side of the scoreboard (captured at PANEL_* and scaled to 1080p)
+/// shows: for each row of players, each augment read, as the names it can
+/// be. Empty when the scoreboard isn't up.
+pub fn read_panel(img: &Rgba, set: &IconSet) -> Vec<Vec<Vec<String>>> {
     let mut rows = Vec::new();
     let mut found = 0;
     for r in 0..ROWS {
         let top = FIRST_ROW + r as f64 * ROW_STEP - PANEL_Y;
-        let mut names: Vec<String> = Vec::new();
-        // The icon below may sit under any of the three.
-        let slots = (0..3)
-            .map(|i| (i, top))
-            .chain((0..3).map(|i| (i, top + ICON + 4.0)));
+        let slots = (0..3).map(|i| (i, top)).chain([(0, top + BELOW)]);
+        let mut augs = Vec::new();
         for (i, y) in slots {
             let cx = ICON_X + i as f64 * ICON_STEP + ICON / 2.0;
-            if let Some(n) = set.read_slot(img, cx, y + ICON / 2.0, ICON * 0.8) {
-                if !names.iter().any(|m| m == n) {
-                    names.push(n.to_string());
-                }
+            if let Some(names) = set.read_slot(img, cx, y + ICON / 2.0, ICON) {
+                augs.push(names);
             }
         }
-        found += names.len();
-        rows.push(names);
+        found += augs.len();
+        rows.push(augs);
     }
     // One match could be chance; a scoreboard shows several.
     if found < 2 {
@@ -311,152 +323,104 @@ pub fn read_panel(img: &Rgba, set: &IconSet) -> Vec<Vec<String>> {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
-    fn icon(name: &str, tier: u8, file: &str) -> AugIcon {
-        let p = format!(
-            "{}/testdata/augment_icons/{file}_small.png",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        AugIcon {
-            id: 0,
-            name: name.into(),
-            tier,
-            png: std::fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}")),
-            shared: false,
-        }
+    fn testdata(f: &str) -> Vec<u8> {
+        let p = format!("{}/testdata/{f}", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read(&p).unwrap_or_else(|e| panic!("{p}: {e}"))
     }
 
-    pub(crate) fn test_icons() -> Vec<AugIcon> {
-        vec![
-            icon("Courage of the Colossus", 2, "courageofthecolossus"),
-            icon("Goliath", 2, "goliath"),
-            icon("Eureka", 2, "eureka"),
-            icon("Blunt Force", 0, "bluntforce"),
-            icon("Deft", 0, "deft"),
-            icon("Don't Blink", 0, "dontblink"),
-            icon("ADAPt", 0, "adapt"),
-            icon("Upgrade Zhonya's", 0, "upgradezh"),
-            icon("Heavy Hitter", 0, "heavyhitter"),
-            icon("Big Brain", 1, "bigbrain"),
-            icon("Perseverance", 1, "perseverance"),
-            icon("Typhoon", 0, "typhoon"),
-        ]
+    /// Every ARAM Mayhem augment icon, as CommunityDragon has them.
+    fn all_icons() -> Vec<AugIcon> {
+        #[derive(serde::Deserialize)]
+        struct E {
+            id: i32,
+            name: String,
+            tier: u8,
+            file: String,
+        }
+        let list: Vec<E> = serde_json::from_slice(&testdata("augment_icons/list.json")).unwrap();
+        list.into_iter()
+            .map(|e| AugIcon {
+                id: e.id,
+                name: e.name,
+                tier: e.tier,
+                png: testdata(&format!("augment_icons/{}", e.file)),
+            })
+            .collect()
     }
 
-    fn tint(tier: u8) -> [f64; 3] {
-        match tier {
-            0 => [190.0, 195.0, 200.0],
-            1 => [225.0, 200.0, 150.0],
-            _ => [220.0, 130.0, 230.0],
-        }
+    fn panel(side: &str) -> Rgba {
+        Rgba::from_png(&testdata(&format!("scoreboard_{side}.png"))).unwrap()
     }
 
-    /// Draws an icon the way the scoreboard does: tinted, shrunk to side s,
-    /// on a dark square.
-    pub(crate) fn draw(img: &mut Rgba, a: &AugIcon, x: f64, y: f64, s: f64) {
-        let src = Rgba::from_png(&a.png).unwrap();
-        for yy in (y - 3.0) as u32..(y + s + 3.0) as u32 {
-            for xx in (x - 3.0) as u32..(x + s + 3.0) as u32 {
-                let o = ((yy * img.w + xx) * 4) as usize;
-                img.pix[o..o + 3].copy_from_slice(&[22, 20, 26]);
-            }
-        }
-        let c = tint(a.tier);
-        let step = src.w as f64 / s;
-        for py in 0..s.ceil() as u32 {
-            for px in 0..s.ceil() as u32 {
-                // The average coverage of the source pixels under this one.
-                let (sx, sy) = (px as f64 * step, py as f64 * step);
-                let (mut cov, mut k) = (0.0, 0.0);
-                let mut yy = sy;
-                while yy < (sy + step).min(src.h as f64) {
-                    let mut xx = sx;
-                    while xx < (sx + step).min(src.w as f64) {
-                        cov += src.pix[((yy as u32 * src.w + xx as u32) * 4) as usize] as f64;
-                        k += 1.0;
-                        xx += 1.0;
-                    }
-                    yy += 1.0;
-                }
-                let cov = if k > 0.0 { cov / k / 255.0 } else { 0.0 };
-                let o = (((y as u32 + py) * img.w + x as u32 + px) * 4) as usize;
-                for ch in 0..3 {
-                    let d = img.pix[o + ch] as f64;
-                    img.pix[o + ch] = (d + (c[ch] - d) * cov).round() as u8;
-                }
-            }
-        }
+    fn set() -> &'static IconSet {
+        static SET: std::sync::OnceLock<IconSet> = std::sync::OnceLock::new();
+        SET.get_or_init(|| IconSet::new(&all_icons()))
     }
 
-    /// A noisy dark blue background, like the scoreboard's.
-    pub(crate) fn backdrop(w: u32, h: u32, seed: u64) -> Rgba {
-        let mut img = Rgba::new(w, h);
-        let mut s = seed;
-        for p in img.pix.chunks_exact_mut(4) {
-            s ^= s << 13;
-            s ^= s >> 7;
-            s ^= s << 17;
-            let n = (s % 12) as u8;
-            p.copy_from_slice(&[38 + n, 44 + n, 60 + n, 255]);
-        }
-        img
+    fn read(side: &str, row: usize, slot: usize) -> Option<Vec<String>> {
+        let top = FIRST_ROW + row as f64 * ROW_STEP - PANEL_Y;
+        let (i, y) = if slot == 3 {
+            (0, top + BELOW)
+        } else {
+            (slot, top)
+        };
+        let cx = ICON_X + i as f64 * ICON_STEP + ICON / 2.0;
+        set().read_slot(&panel(side), cx, y + ICON / 2.0, ICON)
     }
 
+    /// A real scoreboard (a 1456x819 screenshot scaled back to 1080p): the
+    /// augments whose glyph is their own read as one name, and the anchor
+    /// that four prismatic augments share reads as all four.
     #[test]
-    fn reads_icons_and_skips_lookalikes() {
-        let icons = test_icons();
-        let set = IconSet::new(&icons);
-        let mut read = 0;
-        for (i, a) in icons.iter().enumerate() {
-            let mut img = backdrop(80, 80, i as u64 + 1);
-            let (x, y) = (
-                30.0 + (i % 3) as f64 * 0.5 - 0.5,
-                30.0 - (i % 2) as f64 * 0.7,
-            );
-            draw(&mut img, a, x, y, 19.0);
-            if let Some(n) = set.read_slot(&img, 40.0, 40.0, 19.2) {
-                assert_eq!(n, a.name, "misread");
-                read += 1;
-            }
-        }
-        assert!(read >= icons.len() / 2, "read only {read}");
-        // The anchor is unlike anything else.
-        let mut img = backdrop(80, 80, 99);
-        draw(&mut img, &icons[0], 30.0, 30.0, 19.0);
+    fn real_scoreboard() {
+        let one = |n: &str| Some(vec![n.to_string()]);
+        assert_eq!(read("left", 0, 0), one("Stackosaurus Rex"));
+        assert_eq!(read("left", 2, 2), one("Ultimate Unstoppable"));
+        assert_eq!(read("right", 2, 3), one("Jeweled Gauntlet"));
+        assert_eq!(read("right", 3, 3), one("Jeweled Gauntlet"));
+        let mut anchor = read("right", 3, 2).unwrap();
+        anchor.sort();
         assert_eq!(
-            set.read_slot(&img, 40.0, 40.0, 19.2),
-            Some("Courage of the Colossus")
+            anchor,
+            [
+                "Courage of the Colossus",
+                "Dimension Shift",
+                "Prom Queen",
+                "Squishy Slappy Grab"
+            ]
         );
-        // A slot in another tier's color is only compared with that tier.
-        let mut gold = icons[0].clone();
-        gold.tier = 1;
-        let mut img = backdrop(80, 80, 7);
-        draw(&mut img, &gold, 30.0, 30.0, 19.0);
-        assert_eq!(set.read_slot(&img, 40.0, 40.0, 19.2), None);
-        // Nothing there: no tier, no match.
-        assert_eq!(set.read_slot(&backdrop(80, 80, 3), 40.0, 40.0, 19.2), None);
+        // The hourglass is one of the prismatic augments drawn with it.
+        let hourglass = read("left", 0, 3).unwrap();
+        assert!(hourglass.contains(&"Archmage".to_string()), "{hourglass:?}");
+        // A pale glyph in a purple frame is prismatic, not silver.
+        let pale = read("left", 4, 3).unwrap();
+        assert!(pale.contains(&"Master of Duality".to_string()), "{pale:?}");
+        for side in ["left", "right"] {
+            let rows = read_panel(&panel(side), set());
+            assert_eq!(rows.len(), ROWS, "{side}");
+            let n: usize = rows.iter().map(|r| r.len()).sum();
+            assert!(n >= 10, "{side}: read {n} of 20: {rows:?}");
+        }
+        assert!(set().unique() > 20, "{}", set().unique());
     }
 
-    /// A scoreboard side with augments in two rows.
+    /// No glyph, or a glyph in a color no tier has: nothing is read.
     #[test]
-    fn reads_a_panel() {
-        let icons = test_icons();
-        let set = IconSet::new(&icons);
-        let mut img = backdrop(PANEL_W as u32, PANEL_H as u32, 5);
-        for (row, i, below, a) in [(0, 0, false, 0), (0, 1, false, 11), (2, 0, true, 2)] {
-            let x = ICON_X + i as f64 * ICON_STEP + 2.5;
-            let y = FIRST_ROW - PANEL_Y + row as f64 * ROW_STEP + 2.5;
-            let y = if below { y + ICON + 4.0 } else { y };
-            draw(&mut img, &icons[a], x, y, 19.0);
+    fn empty_slots() {
+        let img = panel("left");
+        // The empty boxes right of each player's fourth augment.
+        let top = FIRST_ROW - PANEL_Y + BELOW;
+        for i in 1..3 {
+            let cx = ICON_X + i as f64 * ICON_STEP + ICON / 2.0;
+            assert_eq!(set().read_slot(&img, cx, top + ICON / 2.0, ICON), None);
         }
-        let rows = read_panel(&img, &set);
-        assert_eq!(rows.len(), ROWS);
-        assert_eq!(rows[0], ["Courage of the Colossus", "Typhoon"]);
-        assert_eq!(rows[2], ["Eureka"]);
-        assert!(rows[1].is_empty() && rows[3].is_empty());
-        let empty = backdrop(PANEL_W as u32, PANEL_H as u32, 6);
-        assert!(read_panel(&empty, &set).is_empty());
+        let mut dark = Rgba::new(PANEL_W as u32, PANEL_H as u32);
+        for p in dark.pix.chunks_exact_mut(4) {
+            p.copy_from_slice(&[30, 36, 50, 255]);
+        }
+        assert!(read_panel(&dark, set()).is_empty());
     }
 }
