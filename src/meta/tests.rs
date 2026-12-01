@@ -583,7 +583,8 @@ fn fetch_augment_names() {
 
 /// The augment list names each icon and its tier; the icons are fetched
 /// once and read from disk after that. Eureka and Archmage share a picture,
-/// fetched once.
+/// fetched once. A list saved by an older version, without icons, is not
+/// taken for an empty set of icons.
 #[test]
 fn fetch_augment_icons() {
     let list = r#"[
@@ -620,6 +621,12 @@ fn fetch_augment_icons() {
         )
     });
     let dir = temp_dir();
+    std::fs::create_dir_all(dir.join("meta")).unwrap();
+    std::fs::write(
+        dir.join("meta").join("augment_names.json"),
+        r#"{"names":{"1030":"Eureka"}}"#,
+    )
+    .unwrap();
     let (tx, ready) = mpsc::channel();
     let tx = Mutex::new(tx);
     let mut p = Provider::new(

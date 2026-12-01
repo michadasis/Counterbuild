@@ -466,6 +466,10 @@ impl Provider {
         self.augment_names()?;
         let mut st = self.state();
         let c = st.names.as_ref()?;
+        // A list saved by an older version has no icons: wait for the new one.
+        if c.icons.is_empty() {
+            return None;
+        }
         let missing: Vec<String> = c
             .icons
             .values()
