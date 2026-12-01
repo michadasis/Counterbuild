@@ -25,6 +25,7 @@ Every second it reads the official Live Client Data API that the game serves on 
 5. **Flags urgent cheap counters**, for example Executioner's Calling or Oblivion Orb against heavy healing, Quicksilver Sash against suppression.
 6. **Learns your builds**: it remembers which items you finish on each champion, separately for Summoner's Rift, ARAM and URF, and leans toward them over time. You can also pin a core build per champion (see Settings).
 7. **Rates ARAM Mayhem augment cards**: while the augment choice is on screen it reads the card titles and marks which to take and which to reroll, using OP.GG's augment tiers and ranking for your champion.
+8. **Builds around augments in ARAM Mayhem**: it notes which card you take (the one under the cursor when the cards close) and adjusts the build to it, for example crit items with Jeweled Gauntlet, on-hit items with Ethereal Weapon, or the item an Upgrade augment upgrades. When you hold Tab it reads the augment icons on the scoreboard and counters the enemies' augments the way it counters their items: anti-heal against healing augments, penetration and max health damage against Goliath or Tank Engine, Frozen Heart or Randuin's against attack speed augments.
 
 ## Requirements
 
@@ -55,6 +56,7 @@ The panel is click-through and never takes focus, so it cannot get in the way of
 - **Buy now / Next component**: what to buy at your next back.
 - **Anti-heal now / Cleanse now**: a cheap counter when the enemy team calls for it.
 - **Augment pick** (ARAM Mayhem): the augment cards on screen, left to right, with OP.GG's tier for your champion (S, A, B, or below B) and its place in OP.GG's list (`A · #13`). The cards are compared with each other: *Take* is the one highest in OP.GG's list, whatever its tier, so even with three B cards you know which to take. The others say *Reroll*: not this one (reroll it if you have rerolls left; if not, just take the *Take* card). If OP.GG's augment page can't be read, the app falls back to OP.GG's data feed, which only has the tiers below B: cards missing from it say *S to B tier* and *Even*, since it can't tell them apart. *No data* means OP.GG has no data on that augment for your champion. The section appears about a second after the cards and disappears a couple of seconds after you pick. On a very weak PC you can turn it off with *Rate augment cards* in the tray menu.
+- **Augments in the reasons** (ARAM Mayhem): *with Eureka* on an item one of your augments makes better, *vs augments: Vladimir (Goliath)* on an item that counters an enemy's augment. Augments that only give stats need nothing extra, since the game already counts them in your stats. If the wrong augment was noted as yours, fix it in the tray menu under *Augments taken this game*. On the scoreboard many augments share a picture (an anvil for item augments, a starburst for damage, a shield for resilience) and differ only in a thin ring, so only the ones that can be told apart are read; the others are left out rather than guessed.
 
 ## Settings
 
@@ -86,7 +88,7 @@ Example `core`:
 
 ## Is it allowed?
 
-Counterbuild uses Riot's local Live Client Data API, which exists for third-party tools, Riot's public Data Dragon files, OP.GG's public stats endpoint and, in ARAM Mayhem, OP.GG's augment page for your champion (its robots.txt allows it), and CommunityDragon's copy of the game's augment list (to recognize every augment card by name). In ARAM Mayhem it also takes a screenshot of the strip of the game window where the card titles are, every second, and reads the augment card titles with Windows' built-in text recognition; the screenshots stay in memory and are never saved or sent anywhere. It does not read game memory, inject anything, press keys, pick augments, or buy items for you. It shows no timers and no information you cannot see in game. It is an ordinary always-on-top window, the same approach other desktop overlays use. Riot's third-party rules prohibit automating decisions and tracking things like enemy ultimate timers; build suggestions are not in that category.
+Counterbuild uses Riot's local Live Client Data API, which exists for third-party tools, Riot's public Data Dragon files, OP.GG's public stats endpoint and, in ARAM Mayhem, OP.GG's augment page for your champion (its robots.txt allows it), and CommunityDragon's copy of the game's augment list and icons (to recognize every augment card by name and the icons on the scoreboard). In ARAM Mayhem it also takes a screenshot of the strip of the game window where the card titles are, every second, and reads the augment card titles with Windows' built-in text recognition, plus two narrow strips where the scoreboard shows the augment icons, and it looks at where the mouse cursor is while the cards are up, to note which one you take; the screenshots stay in memory and are never saved or sent anywhere. It does not read game memory, inject anything, press keys, pick augments, or buy items for you. It shows no timers and no information you cannot see in game. It is an ordinary always-on-top window, the same approach other desktop overlays use. Riot's third-party rules prohibit automating decisions and tracking things like enemy ultimate timers; build suggestions are not in that category.
 
 Riot has restricted showing augment statistics during the augment choice in some modes (for example in TFT). Check Riot's current third-party policies if that matters to you, and set `augments` to `off` (or untick *Rate augment cards* in the tray menu) to switch the screen reading off completely.
 
@@ -110,7 +112,7 @@ Everything lives in `%LOCALAPPDATA%\Counterbuild\`:
 - `history.json` items you built per champion and kind of game
 - `counterbuild.log` errors, if any
 - `ddragon\` cached patch data and icons
-- `meta\` cached OP.GG builds and augment scores, and `augment_names.json`; `opgg_last_response.txt`, `opgg_augments_last_response.txt` and `opgg_tools.json` help debug if no OP.GG data shows up
+- `meta\` cached OP.GG builds and augment scores, `augment_names.json` and the augment icons in `augment_icons\`; `opgg_last_response.txt`, `opgg_augments_last_response.txt` and `opgg_tools.json` help debug if no OP.GG data shows up
 
 To uninstall: turn off *Start with Windows* in the tray menu, exit, then delete the `.exe` and that folder.
 
@@ -136,11 +138,11 @@ cargo run --release -- --out preview.png
 
 | Path | What |
 | --- | --- |
-| `src/engine/` | Game parsing, enemy profiling, item scoring, buy planning (no I/O, no OS code) |
+| `src/engine/` | Game parsing, enemy profiling, item scoring, buy planning, and the augments that change them (no I/O, no OS code) |
 | `src/render/` | Draws the panel into an image with per-pixel alpha |
-| `src/app/` | Polling, patch data and icon cache, settings, build history, augment card matching |
-| `src/meta/` | OP.GG builds and augment tiers (a small MCP client, response parsing, daily cache) and the augment name list |
-| `src/win/` | Layered window, tray icon, hotkey, and screen capture with Windows OCR (WinRT) for the augment cards |
+| `src/app/` | Polling, patch data and icon cache, settings, build history, augment card matching, the augments you take, and the scoreboard icon matcher |
+| `src/meta/` | OP.GG builds and augment tiers (a small MCP client, response parsing, daily cache) and the augment names and icons |
+| `src/win/` | Layered window, tray icon, hotkey, and screen capture with Windows OCR (WinRT) for the augment cards and the scoreboard |
 | `src/main.rs` | Starts the overlay on Windows; a preview tool on other systems |
 | `examples/mockgame.rs` | Fake Live Client API for testing |
 | `src/render/fonts/` | Go fonts used when Segoe UI is missing (BSD license) |
