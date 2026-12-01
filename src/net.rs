@@ -3,12 +3,15 @@
 
 use std::time::Duration;
 
-use ureq::tls::{TlsConfig, TlsProvider};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
 /// An HTTP agent that reports HTTP errors as responses, not as errors. With
 /// insecure, certificates are not checked (only for the game's local API,
-/// which uses a self-signed one).
+/// which uses a self-signed one). Certificates are checked against the
+/// system's trusted roots: with ureq's default (Mozilla's list) SChannel
+/// rejected CommunityDragon, whose chain Windows completes with a root
+/// that isn't on that list.
 pub fn agent(timeout: Duration, insecure: bool) -> Agent {
     Agent::config_builder()
         .http_status_as_error(false)
@@ -16,6 +19,7 @@ pub fn agent(timeout: Duration, insecure: bool) -> Agent {
         .tls_config(
             TlsConfig::builder()
                 .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
                 .disable_verification(insecure)
                 .build(),
         )
