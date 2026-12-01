@@ -15,8 +15,10 @@ use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{BitBlt, GetDC, ReleaseDC, SRCCOPY};
 use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowRect, IsWindowVisible,
+    GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowRect, IsWindowVisible,
+    SM_SWAPBUTTON,
 };
 use windows_future::AsyncStatus;
 
@@ -276,9 +278,10 @@ fn title_strip(left: i32, top: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
     )
 }
 
-/// The cursor as fractions of the strip read for the card titles, while the
-/// game is in front, so the app can tell which card you take.
-pub fn pointer() -> Option<(f64, f64)> {
+/// The cursor as fractions of the strip read for the card titles, and whether
+/// the (primary) button is down, while the game is in front, so the app can
+/// tell which card you take.
+pub fn pointer() -> Option<(f64, f64, bool)> {
     let (game, area, ok) = game_area();
     if !ok || game != Some(unsafe { GetForegroundWindow() }) {
         return None;
@@ -287,7 +290,17 @@ pub fn pointer() -> Option<(f64, f64)> {
     unsafe { GetCursorPos(&mut pt) }.ok()?;
     let (aw, ah) = (area.right - area.left, area.bottom - area.top);
     let (x, y, w, h) = title_strip(area.left, area.top, aw, ah);
-    Some(((pt.x - x) as f64 / w as f64, (pt.y - y) as f64 / h as f64))
+    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 {
+        VK_RBUTTON
+    } else {
+        VK_LBUTTON
+    };
+    let down = unsafe { GetAsyncKeyState(vk.0 as i32) } < 0;
+    Some((
+        (pt.x - x) as f64 / w as f64,
+        (pt.y - y) as f64 / h as f64,
+        down,
+    ))
 }
 
 /// Scales a BGRA capture by f with a bilinear filter, so screens taller than

@@ -177,8 +177,13 @@ impl App {
 
     /// The cursor over the game, as fractions of the part of the screen read
     /// for augment card titles, to learn which card you take.
-    pub fn pointer(&self, x: f64, y: f64) {
-        lock(&self.aug).picks.pointer(x, y);
+    pub fn pointer(&self, x: f64, y: f64, down: bool) {
+        lock(&self.aug).picks.pointer(x, y, down);
+    }
+
+    /// Whether augment cards are on screen, so the cursor is followed closely.
+    pub fn choosing(&self) -> bool {
+        lock(&self.aug).picks.choosing()
     }
 
     /// The augments you took this game.

@@ -1,5 +1,6 @@
-//! Learns which augments you take in ARAM Mayhem by following the cursor
-//! over the cards on screen: the game doesn't report them.
+//! Learns which augments you take in ARAM Mayhem from the card you click,
+//! or failing that the card last under the cursor: the game doesn't report
+//! them.
 
 use std::time::{Duration, SystemTime};
 
@@ -30,6 +31,8 @@ pub(crate) struct PickTracker {
     /// The center of the card last under the cursor. A rerolled card takes
     /// the place of the old one.
     hover: Option<f64>,
+    /// The center of the card last clicked, unless that click rerolled it.
+    clicked: Option<f64>,
     /// Reads since the cards were last seen.
     gone: u32,
     game: Option<SystemTime>,
@@ -91,6 +94,10 @@ impl PickTracker {
             // A new choice before the last one was seen to go away.
             self.finish();
         }
+        if kept < cards.len() {
+            // A card was rerolled, so the last click was its reroll button.
+            self.clicked = None;
+        }
         for o in &self.cards {
             if !cards.iter().any(|c| (c.1 - o.1).abs() < CARD_HALF_WIDTH) {
                 cards.push(o.clone());
@@ -117,26 +124,36 @@ impl PickTracker {
     fn finish(&mut self) {
         let offer: Vec<String> = self.cards.iter().map(|c| c.0.clone()).collect();
         let name = self
-            .hover
+            .clicked
+            .or(self.hover)
             .and_then(|x| self.card_at(x))
             .map(|i| offer[i].clone())
             .unwrap_or_default();
         self.picks.push(Picked { name, offer });
         self.cards.clear();
         self.hover = None;
+        self.clicked = None;
         self.gone = 0;
     }
 
-    /// The cursor, as fractions of the strip read for the card titles. Only
-    /// counts while the last read saw the cards; after a card is clicked the
-    /// cursor goes elsewhere.
-    pub fn pointer(&mut self, x: f64, y: f64) {
+    /// The cursor, as fractions of the strip read for the card titles, and
+    /// whether the button is down. Only counts while the last read saw the
+    /// cards; after a card is clicked the cursor goes elsewhere.
+    pub fn pointer(&mut self, x: f64, y: f64, down: bool) {
         if self.cards.is_empty() || self.gone > 0 || !(CARD_TOP..=CARD_BOTTOM).contains(&y) {
             return;
         }
         if let Some(i) = self.card_at(x) {
             self.hover = Some(self.cards[i].1);
+            if down {
+                self.clicked = self.hover;
+            }
         }
+    }
+
+    /// Whether augment cards are on screen.
+    pub fn choosing(&self) -> bool {
+        !self.cards.is_empty() && self.gone == 0
     }
 
     fn card_at(&self, x: f64) -> Option<usize> {
@@ -193,12 +210,12 @@ mod tests {
         let mut t = PickTracker::default();
         t.game(SystemTime::UNIX_EPOCH);
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.26, 0.4);
-        t.pointer(0.74, 1.6); // the third card's reroll button
+        t.pointer(0.26, 0.4, false);
+        t.pointer(0.74, 1.6, false); // the third card's reroll button
         t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
-        t.pointer(0.52, 0.3);
+        t.pointer(0.52, 0.3, false);
         assert!(t.missed().is_none(), "one read without the cards");
-        t.pointer(0.25, 0.3); // moving away after the click
+        t.pointer(0.25, 0.3, false); // moving away after the click
         let p = t.missed().cloned().unwrap();
         assert_eq!(p.name, "Eureka");
         assert_eq!(p.offer, ["Goliath", "Eureka", "Jeweled Gauntlet"]);
@@ -206,11 +223,32 @@ mod tests {
         assert_eq!(names(&t), ["Eureka"]);
     }
 
+    /// Pinball over Magic Missile, and Get Excited! over Upgrade
+    /// Stormsurge, were saved as the card left of the one taken: the cursor
+    /// crossed it in the second before the next read saw the cards gone.
+    #[test]
+    fn picks_the_clicked_card() {
+        let mut t = PickTracker::default();
+        t.seen(offer(&["Pinball", "Magic Missile", "Sap Magic"]));
+        t.pointer(0.5, 0.5, false);
+        t.pointer(0.5, 0.5, true);
+        t.pointer(0.25, 0.5, false); // on the way out, before the next read
+        t.missed();
+        assert_eq!(t.missed().unwrap().name, "Magic Missile");
+        // A click that rerolls a card doesn't take it.
+        t.seen(offer(&["Pinball", "Magic Missile", "Sap Magic"]));
+        t.pointer(0.75, 1.6, true);
+        t.seen(offer(&["Pinball", "Magic Missile", "Twin Fire"]));
+        t.pointer(0.25, 0.5, false);
+        t.missed();
+        assert_eq!(t.missed().unwrap().name, "Pinball");
+    }
+
     #[test]
     fn rerolls_and_misses_are_not_picks() {
         let mut t = PickTracker::default();
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.75, 1.6);
+        t.pointer(0.75, 1.6, false);
         t.missed(); // the card turning over
         t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
         // A read that missed a card keeps it.
@@ -221,7 +259,7 @@ mod tests {
         let mut t2 = PickTracker::default();
         t2.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
         for (x, y) in [(0.375, 0.5), (0.5, 1.95), (0.95, 0.5)] {
-            t2.pointer(x, y);
+            t2.pointer(x, y, false);
         }
         t2.missed();
         assert_eq!(t2.missed().unwrap().name, "", "no card was hovered");
@@ -233,12 +271,12 @@ mod tests {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
         t.game(start);
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.25, 0.5);
+        t.pointer(0.25, 0.5, false);
         t.missed();
         t.missed();
         // A new offer straight after another counts the first one as taken.
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.5, 0.5);
+        t.pointer(0.5, 0.5, false);
         t.seen(offer(&["Tank Engine", "ADAPt", "Firebrand"]));
         assert_eq!(names(&t), ["Goliath", "Eureka"]);
         t.set(1, Some("Typhoon"));
@@ -254,7 +292,7 @@ mod tests {
     fn scoreboard_corrects_picks() {
         let mut t = PickTracker::default();
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.25, 0.5);
+        t.pointer(0.25, 0.5, false);
         t.missed();
         t.missed();
         t.seen(offer(&["Tank Engine", "ADAPt", "Firebrand"]));

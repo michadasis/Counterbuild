@@ -77,6 +77,8 @@ struct Ui {
     last_scale: f64,
     taskbar_msg: u32,
     ticks: u64,
+    /// Whether augment cards are on screen and the cursor is followed closely.
+    choosing: bool,
     hotkey: String,
     cfg_tried: Option<SystemTime>,
     unfocused_since: Option<Instant>,
@@ -246,6 +248,7 @@ fn create(
             last_scale: 1.0,
             taskbar_msg,
             ticks: 0,
+            choosing: false,
             hotkey: String::new(),
             cfg_tried: None,
             unfocused_since: None,
@@ -288,7 +291,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 return LRESULT(0);
             }
             WM_TIMER => {
-                with_ui(|u| u.tick());
+                if wp.0 == 2 {
+                    with_ui(|u| u.follow_pointer());
+                } else {
+                    with_ui(|u| u.tick());
+                }
                 return LRESULT(0);
             }
             WM_HOTKEY => {
@@ -406,11 +413,28 @@ impl Ui {
         self.refresh(true);
     }
 
+    /// Follows the cursor over augment cards: every tick, and every 15 ms
+    /// while cards are on screen so a click isn't missed.
+    fn follow_pointer(&mut self) {
+        if let Some((x, y, down)) = ocr::pointer() {
+            self.a.pointer(x, y, down);
+        }
+        let choosing = self.a.choosing();
+        if choosing != self.choosing {
+            self.choosing = choosing;
+            unsafe {
+                if choosing {
+                    SetTimer(Some(self.ctl), 2, 15, None);
+                } else {
+                    let _ = KillTimer(Some(self.ctl), 2);
+                }
+            }
+        }
+    }
+
     fn tick(&mut self) {
         self.ticks += 1;
-        if let Some((x, y)) = ocr::pointer() {
-            self.a.pointer(x, y);
-        }
+        self.follow_pointer();
         let (changed, path) = {
             let c = self.a.cfg.lock().unwrap_or_else(|e| e.into_inner());
             (c.file_changed(), c.path().to_path_buf())
