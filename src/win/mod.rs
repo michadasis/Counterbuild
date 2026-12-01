@@ -54,6 +54,11 @@ const CMD_META: usize = 302;
 const CMD_AUGMENTS: usize = 303;
 const CMD_SETTINGS: usize = 400;
 const CMD_FOLDER: usize = 401;
+/// Correcting augment i you took: CMD_AUG_BASE + i * AUG_STRIDE + card, or
+/// + AUG_FORGET to forget it.
+const CMD_AUG_BASE: usize = 500;
+const AUG_STRIDE: usize = 8;
+const AUG_FORGET: usize = 7;
 const CMD_EXIT: usize = 999;
 
 struct Ui {
@@ -402,6 +407,9 @@ impl Ui {
 
     fn tick(&mut self) {
         self.ticks += 1;
+        if let Some((x, y)) = ocr::pointer() {
+            self.a.pointer(x, y);
+        }
         let (changed, path) = {
             let c = self.a.cfg.lock().unwrap_or_else(|e| e.into_inner());
             (c.file_changed(), c.path().to_path_buf())
@@ -643,6 +651,18 @@ impl Ui {
                 shell_open("notepad.exe", Some(&path));
             }
             CMD_FOLDER => shell_open(&self.dir.display().to_string(), None),
+            c if (CMD_AUG_BASE..CMD_EXIT).contains(&c) => {
+                let (i, j) = (
+                    (c - CMD_AUG_BASE) / AUG_STRIDE,
+                    (c - CMD_AUG_BASE) % AUG_STRIDE,
+                );
+                let card = a.my_augments().get(i).and_then(|p| p.offer.get(j).cloned());
+                match card {
+                    Some(n) => a.set_my_augment(i, Some(&n)),
+                    None if j == AUG_FORGET => a.set_my_augment(i, None),
+                    None => return,
+                }
+            }
             CMD_EXIT => {
                 self.exit();
                 return;
@@ -686,7 +706,9 @@ fn shell_open(file: &str, params: Option<&str>) {
 /// Shows the tray menu and runs the chosen command. The menu runs its own
 /// message loop, so the UI is not held while it is open.
 fn show_menu() {
-    let Some((ctl, cfg, hidden)) = with_ui(|u| (u.ctl, u.a.config(), u.user_hidden)) else {
+    let Some((ctl, cfg, hidden, picks)) =
+        with_ui(|u| (u.ctl, u.a.config(), u.user_hidden, u.a.my_augments()))
+    else {
         return;
     };
     unsafe {
@@ -754,6 +776,32 @@ fn show_menu() {
             CMD_AUGMENTS,
             "Rate augment cards (ARAM Mayhem)",
         );
+        if !picks.is_empty() {
+            if let Ok(sub) = CreatePopupMenu() {
+                // Which card you took is guessed from the cursor: fix it here.
+                for (i, p) in picks.iter().enumerate() {
+                    let Ok(m) = CreatePopupMenu() else { continue };
+                    for (j, n) in p.offer.iter().enumerate().take(AUG_FORGET) {
+                        add(
+                            m,
+                            MF_STRING | check(*n == p.name),
+                            CMD_AUG_BASE + i * AUG_STRIDE + j,
+                            n,
+                        );
+                    }
+                    add(m, MF_SEPARATOR, 0, "");
+                    add(
+                        m,
+                        MF_STRING,
+                        CMD_AUG_BASE + i * AUG_STRIDE + AUG_FORGET,
+                        "Forget",
+                    );
+                    let name = if p.name.is_empty() { "?" } else { &p.name };
+                    add(sub, MF_POPUP, m.0 as usize, &format!("{}. {name}", i + 1));
+                }
+                add(menu, MF_POPUP, sub.0 as usize, "Augments taken this game");
+            }
+        }
         add(
             menu,
             MF_STRING | check(!reg_get_run(RUN_NAME).is_empty()),

@@ -67,6 +67,7 @@ const MAX_WORD_GAP: f64 = 0.03;
 pub(crate) struct CardMatch {
     aug: Augment,
     x: f64,
+    x_end: f64,
     /// Vertical center of the name's first and last line (the same for a
     /// name on one line) and its text height.
     y: f64,
@@ -184,6 +185,7 @@ pub(crate) fn match_cards(lines: &[OcrLine], augs: &[Augment]) -> Vec<CardMatch>
             out.push(CardMatch {
                 aug: (*aug).clone(),
                 x: nl.xs[bs],
+                x_end: nl.xe[bs + bk - 1],
                 y: nl.ys[bs],
                 y_end: nl.ys[bs],
                 h: nl.hs[bs],
@@ -225,6 +227,7 @@ pub(crate) fn match_cards(lines: &[OcrLine], augs: &[Augment]) -> Vec<CardMatch>
         out.push(CardMatch {
             aug: (*aug).clone(),
             x: a.xs[0].min(b.xs[0]),
+            x_end: a.xe[a.xe.len() - 1].max(b.xe[b.xe.len() - 1]),
             y: a.ys[0],
             y_end: b.ys[0],
             h: a.height().max(b.height()),
@@ -238,6 +241,14 @@ pub(crate) fn match_cards(lines: &[OcrLine], augs: &[Augment]) -> Vec<CardMatch>
 /// None when the text doesn't show an augment choice.
 pub fn rate_cards(lines: &[OcrLine], augs: &[Augment]) -> Option<Vec<AugmentCard>> {
     offer_from(match_cards(lines, augs))
+}
+
+/// The rated cards and the horizontal center of each title.
+pub(crate) fn read_offer(
+    lines: &[OcrLine],
+    augs: &[Augment],
+) -> Option<(Vec<AugmentCard>, Vec<f64>)> {
+    offer_at(match_cards(lines, augs))
 }
 
 /// Whether two names sit on the same line of the screen.
@@ -269,6 +280,10 @@ fn title_row(found: &[CardMatch]) -> Vec<CardMatch> {
 /// Turns matches into the cards on screen, or None when the text doesn't
 /// look like an augment choice (fewer than two names side by side on one row).
 pub(crate) fn offer_from(found: Vec<CardMatch>) -> Option<Vec<AugmentCard>> {
+    offer_at(found).map(|o| o.0)
+}
+
+fn offer_at(found: Vec<CardMatch>) -> Option<(Vec<AugmentCard>, Vec<f64>)> {
     let mut found = title_row(&found);
     if found.len() < 2 {
         return None;
@@ -297,7 +312,7 @@ pub(crate) fn offer_from(found: Vec<CardMatch>) -> Option<Vec<AugmentCard>> {
         })
         .collect();
     rate(&mut cards);
-    Some(cards)
+    Some((cards, found.iter().map(|f| (f.x + f.x_end) / 2.0).collect()))
 }
 
 /// 1 if a is the better pick, -1 if b is, 0 if they can't be told apart: the
@@ -423,6 +438,20 @@ mod tests {
         assert_eq!(
             verdicts(offer_from(match_cards(&lines, &test_augs()))),
             "[Hand of Baron=Take King Me=Reroll Stats on Stats on Stats!=Reroll]"
+        );
+    }
+
+    /// Where each title is centered, which tells the card under the cursor.
+    #[test]
+    fn title_centers() {
+        let lines = vec![
+            words(0.05, &["Hand", "of", "Baran"]),
+            words(0.40, &["King", "Me"]),
+        ];
+        let (_, xs) = read_offer(&lines, &test_augs()).unwrap();
+        assert!(
+            (xs[0] - 0.0775).abs() < 1e-9 && (xs[1] - 0.4175).abs() < 1e-9,
+            "{xs:?}"
         );
     }
 

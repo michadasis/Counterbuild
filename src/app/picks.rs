@@ -1,0 +1,215 @@
+//! Learns which augments you take in ARAM Mayhem by following the cursor
+//! over the cards on screen: the game doesn't report them.
+
+use std::time::{Duration, SystemTime};
+
+/// An augment you took, and the cards it was chosen from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picked {
+    /// Empty when the cursor wasn't over a card before the cards went away.
+    pub name: String,
+    pub offer: Vec<String>,
+}
+
+/// How far from a title's center the cursor can be and still be on its card,
+/// as a fraction of the width read for the titles (cards are about 300 px
+/// wide at 1080p, in a strip 1460 px wide).
+const CARD_HALF_WIDTH: f64 = 0.1;
+/// The cards reach from above the strip read for the titles to their reroll
+/// buttons well below it (the strip's height is 1).
+const CARD_TOP: f64 = -0.5;
+const CARD_BOTTOM: f64 = 2.2;
+/// Reads in a row without the cards before they count as gone. One can miss
+/// them while a card turns over after a reroll.
+const GONE_READS: u32 = 2;
+
+#[derive(Debug, Default)]
+pub(crate) struct PickTracker {
+    /// The cards on screen, left to right, with the center of each title.
+    cards: Vec<(String, f64)>,
+    /// The center of the card last under the cursor. A rerolled card takes
+    /// the place of the old one.
+    hover: Option<f64>,
+    /// Reads since the cards were last seen.
+    gone: u32,
+    game: Option<SystemTime>,
+    pub picks: Vec<Picked>,
+}
+
+impl PickTracker {
+    /// Starts over when this is another game than the last one (a game's
+    /// start time stays the same through a reconnect).
+    pub fn game(&mut self, start: SystemTime) {
+        let same = self.game.is_some_and(|g| {
+            let d = g.duration_since(start).unwrap_or_else(|e| e.duration());
+            d < Duration::from_secs(60)
+        });
+        if !same {
+            *self = PickTracker {
+                game: Some(start),
+                ..Default::default()
+            };
+        }
+    }
+
+    /// A read that found these cards. A card it didn't read keeps its last
+    /// name.
+    pub fn seen(&mut self, mut cards: Vec<(String, f64)>) {
+        let kept = cards
+            .iter()
+            .filter(|c| self.cards.iter().any(|o| o.0 == c.0))
+            .count();
+        if !self.cards.is_empty() && kept + 1 < cards.len().min(self.cards.len()) {
+            // A new choice before the last one was seen to go away.
+            self.finish();
+        }
+        for o in &self.cards {
+            if !cards.iter().any(|c| (c.1 - o.1).abs() < CARD_HALF_WIDTH) {
+                cards.push(o.clone());
+            }
+        }
+        cards.sort_by(|a, b| a.1.total_cmp(&b.1));
+        self.cards = cards;
+        self.gone = 0;
+    }
+
+    /// A read that found no cards on screen.
+    pub fn missed(&mut self) -> Option<&Picked> {
+        if self.cards.is_empty() {
+            return None;
+        }
+        self.gone += 1;
+        if self.gone < GONE_READS {
+            return None;
+        }
+        self.finish();
+        self.picks.last()
+    }
+
+    fn finish(&mut self) {
+        let offer: Vec<String> = self.cards.iter().map(|c| c.0.clone()).collect();
+        let name = self
+            .hover
+            .and_then(|x| self.card_at(x))
+            .map(|i| offer[i].clone())
+            .unwrap_or_default();
+        self.picks.push(Picked { name, offer });
+        self.cards.clear();
+        self.hover = None;
+        self.gone = 0;
+    }
+
+    /// The cursor, as fractions of the strip read for the card titles. Only
+    /// counts while the last read saw the cards; after a card is clicked the
+    /// cursor goes elsewhere.
+    pub fn pointer(&mut self, x: f64, y: f64) {
+        if self.cards.is_empty() || self.gone > 0 || !(CARD_TOP..=CARD_BOTTOM).contains(&y) {
+            return;
+        }
+        if let Some(i) = self.card_at(x) {
+            self.hover = Some(self.cards[i].1);
+        }
+    }
+
+    fn card_at(&self, x: f64) -> Option<usize> {
+        self.cards
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i, (c.1 - x).abs()))
+            .filter(|c| c.1 < CARD_HALF_WIDTH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|c| c.0)
+    }
+
+    /// Corrects pick i: name is one of its cards, or None to drop it.
+    pub fn set(&mut self, i: usize, name: Option<&str>) {
+        if i >= self.picks.len() {
+            return;
+        }
+        match name {
+            Some(n) => self.picks[i].name = n.into(),
+            None => {
+                self.picks.remove(i);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(t: &PickTracker) -> Vec<&str> {
+        t.picks.iter().map(|p| p.name.as_str()).collect()
+    }
+
+    fn offer(names: &[&str]) -> Vec<(String, f64)> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.to_string(), 0.25 + 0.25 * i as f64))
+            .collect()
+    }
+
+    #[test]
+    fn picks_the_last_hovered_card() {
+        let mut t = PickTracker::default();
+        t.game(SystemTime::UNIX_EPOCH);
+        t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        t.pointer(0.26, 0.4);
+        t.pointer(0.74, 1.8); // the third card's reroll button
+        t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
+        t.pointer(0.52, 0.3);
+        assert!(t.missed().is_none(), "one read without the cards");
+        t.pointer(0.25, 0.3); // moving away after the click
+        let p = t.missed().cloned().unwrap();
+        assert_eq!(p.name, "Eureka");
+        assert_eq!(p.offer, ["Goliath", "Eureka", "Jeweled Gauntlet"]);
+        assert!(t.missed().is_none());
+        assert_eq!(names(&t), ["Eureka"]);
+    }
+
+    #[test]
+    fn rerolls_and_misses_are_not_picks() {
+        let mut t = PickTracker::default();
+        t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        t.pointer(0.75, 1.9);
+        t.missed(); // the card turning over
+        t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
+        // A read that missed a card keeps it.
+        t.seen(offer(&["Goliath", "Eureka"]));
+        t.missed();
+        assert_eq!(t.missed().unwrap().name, "Jeweled Gauntlet");
+        // Off the cards, between them, or below the reroll buttons: no hover.
+        let mut t2 = PickTracker::default();
+        t2.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        for (x, y) in [(0.375, 0.5), (0.5, 3.0), (0.95, 0.5)] {
+            t2.pointer(x, y);
+        }
+        t2.missed();
+        assert_eq!(t2.missed().unwrap().name, "", "no card was hovered");
+    }
+
+    #[test]
+    fn new_game_and_corrections() {
+        let mut t = PickTracker::default();
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+        t.game(start);
+        t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        t.pointer(0.25, 0.5);
+        t.missed();
+        t.missed();
+        // A new offer straight after another counts the first one as taken.
+        t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
+        t.pointer(0.5, 0.5);
+        t.seen(offer(&["Tank Engine", "ADAPt", "Firebrand"]));
+        assert_eq!(names(&t), ["Goliath", "Eureka"]);
+        t.set(1, Some("Typhoon"));
+        t.set(0, None);
+        assert_eq!(names(&t), ["Typhoon"]);
+        t.game(start + Duration::from_secs(5)); // the same game, reconnected
+        assert_eq!(names(&t), ["Typhoon"]);
+        t.game(start + Duration::from_secs(3000));
+        assert!(t.picks.is_empty() && t.cards.is_empty());
+    }
+}

@@ -7,6 +7,7 @@ mod data;
 mod history;
 mod live;
 mod log;
+mod picks;
 #[cfg(test)]
 mod tests;
 
@@ -15,12 +16,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
+use self::augments::read_offer;
 pub use self::augments::{augment_mode, rate_cards, OcrLine, OcrWord};
 pub use self::config::{Config, POSITIONS};
 pub use self::data::{Data, DataIcons};
 pub use self::history::History;
 pub use self::live::Live;
 pub use self::log::{utc_clock, Clock, Logger};
+use self::picks::PickTracker;
+pub use self::picks::Picked;
 use crate::engine::{self, AugmentCard, Catalog, Options};
 use crate::meta::{self, Provider};
 use crate::render::{Renderer, Rgba, Style};
@@ -59,6 +63,7 @@ struct AugState {
     offer_at: Option<Instant>,
     /// The text last logged for an offer with an unread card.
     logged: String,
+    picks: PickTracker,
 }
 
 pub struct App {
@@ -140,6 +145,24 @@ impl App {
     /// Enables reading augment cards (Windows only).
     pub fn set_screen_reader(&self, r: ScreenReader) {
         lock(&self.aug).reader = Some(r);
+    }
+
+    /// The cursor over the game, as fractions of the part of the screen read
+    /// for augment card titles, to learn which card you take.
+    pub fn pointer(&self, x: f64, y: f64) {
+        lock(&self.aug).picks.pointer(x, y);
+    }
+
+    /// The augments you took this game.
+    pub fn my_augments(&self) -> Vec<Picked> {
+        lock(&self.aug).picks.picks.clone()
+    }
+
+    /// Corrects augment i you took: name is one of the cards it was chosen
+    /// from, or None to forget it.
+    pub fn set_my_augment(&self, i: usize, name: Option<&str>) {
+        lock(&self.aug).picks.set(i, name);
+        self.wake();
     }
 
     /// Sets the pixel scale (the UI derives it from the game resolution).
@@ -310,6 +333,7 @@ impl App {
             .checked_sub(Duration::from_secs_f64(g.game_data.game_time.max(0.0)))
             .unwrap_or(SystemTime::now());
         lock(&self.lp).game_start = Some(start);
+        lock(&self.aug).picks.game(start);
 
         let mut champ = String::new();
         let mode = mode_name(&g.game_data.game_mode, g.game_data.map_number);
@@ -406,7 +430,9 @@ impl App {
         }
         if st.lines_new {
             st.lines_new = false;
-            if let Some(cards) = rate_cards(&st.lines, &augs) {
+            if let Some((cards, xs)) = read_offer(&st.lines, &augs) {
+                st.picks
+                    .seen(cards.iter().map(|c| c.name.clone()).zip(xs).collect());
                 if cards.len() < 3 {
                     // A card whose name wasn't read: log what OCR saw, so the
                     // name can be matched next time.
@@ -431,6 +457,12 @@ impl App {
                 }
                 st.offer = Some(cards);
                 st.offer_at = Some(Instant::now());
+            } else if let Some(p) = st.picks.missed() {
+                self.log(&format!(
+                    "augment taken: {} (of {})",
+                    if p.name.is_empty() { "?" } else { &p.name },
+                    p.offer.join(", ")
+                ));
             }
         }
         if !st.busy && st.scan_at.is_none_or(|t| t.elapsed() >= scan_interval(&st)) {
@@ -464,8 +496,10 @@ impl App {
                         log_err = e;
                     }
                 }
-                Ok(lines) => {
-                    let lines = lines.unwrap_or_default();
+                // Nothing read (the game isn't in front): not a sign the
+                // cards are gone.
+                Ok(None) => st.scan_err.clear(),
+                Ok(Some(lines)) => {
                     got = !lines.is_empty();
                     st.lines = lines;
                     st.lines_new = true;
