@@ -387,12 +387,17 @@ impl App {
                 mb = self.meta.lookup(&req, &cat);
             }
         }
+        let (augments, enemy_augments) = {
+            let st = lock(&self.aug);
+            (st.picks.names(), st.seen.clone())
+        };
         let opts = Options {
             max_items: cfg.max_items.max(0) as usize,
             affinity: self.hist.affinity(&history_key(&champ, mode)),
             core: resolve_core(&cat, &cfg.core, &champ),
             meta: mb,
-            augments: lock(&self.aug).picks.names(),
+            augments,
+            enemy_augments,
         };
         let mut res = cat.recommend(&g, &opts);
         if !res.supported {

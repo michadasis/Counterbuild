@@ -1181,3 +1181,103 @@ fn upgrade_augments() {
     let r = rec_all(&g, &["Upgrade Sheen"], None);
     assert!(reasons_of(&r, "Lich Bane").contains(&"with Upgrade Sheen".to_string()));
 }
+
+fn rec_vs(g: &LiveGame, enemy: &[(&str, &[&str])]) -> Result {
+    CAT.recommend(
+        g,
+        &Options {
+            max_items: 200,
+            enemy_augments: enemy
+                .iter()
+                .map(|(k, a)| (k.to_string(), a.iter().map(|s| s.to_string()).collect()))
+                .collect(),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn enemy_augment_counters() {
+    // In lux_aram the enemies are P0 Garen, P1 Ahri, P2 Jinx, P3 Leona, P4 Zed.
+    let g = lux_aram();
+    let base = rec_vs(&g, &[]);
+    let moved_up = |r: &Result, item: &str| rank(r, item) < rank(&base, item);
+
+    // One healer moves anti-heal up; two make it worth naming.
+    let r = rec_vs(&g, &[("P2#EUW", &["Vampirism", "Goredrink"])]);
+    assert!(moved_up(&r, "Morellonomicon"), "{:?}", names(&r));
+    let r = rec_vs(
+        &g,
+        &[
+            ("P2#EUW", &["Vampirism", "Goredrink"]),
+            ("P0#EUW", &["Perseverance", "Soul Eater"]),
+        ],
+    );
+    let why = reasons_of(&r, "Morellonomicon");
+    assert!(
+        why.iter()
+            .any(|s| s.starts_with("vs augments: ") && s.contains("Jinx (Vampirism, Goredrink)")),
+        "{why:?}"
+    );
+
+    let r = rec_vs(
+        &g,
+        &[
+            ("P0#EUW", &["Goliath", "Tank Engine"]),
+            ("P3#EUW", &["Celestial Body"]),
+        ],
+    );
+    assert!(moved_up(&r, "Liandry's Torment"), "{:?}", names(&r));
+
+    let r = rec_vs(&g, &[("P4#EUW", &["Glass Cannon", "It's Killing Time"])]);
+    assert!(
+        score_of(&r, "Zhonya's Hourglass") > score_of(&base, "Zhonya's Hourglass"),
+        "{} {}",
+        score_of(&r, "Zhonya's Hourglass"),
+        score_of(&base, "Zhonya's Hourglass")
+    );
+
+    // Unknown augments and augments of my own team change nothing.
+    assert_eq!(
+        rec_vs(
+            &g,
+            &[("P2#EUW", &["Tooth Fairy"]), ("Me#EUNE", &["Goliath"])]
+        ),
+        base
+    );
+}
+
+#[test]
+fn tank_vs_attack_speed_augments() {
+    let g = with_stats(
+        &CAT,
+        mk_game(
+            pl("Malphite", "ORDER", 11).items(&[3068]),
+            1400.0,
+            14.0,
+            &[
+                pl("Ahri", "CHAOS", 11).items(&[6655]),
+                pl("Jinx", "CHAOS", 11).kd(4, 2).items(&[3031]),
+                pl("Lux", "CHAOS", 11).items(&[6655]),
+                pl("Leona", "CHAOS", 10).items(&[3190]),
+                pl("Annie", "CHAOS", 11).items(&[6655]),
+            ],
+        ),
+    );
+    let base = rec_vs(&g, &[]);
+    let r = rec_vs(&g, &[("P1#EUW", &["Deft", "Typhoon", "Fan The Hammer"])]);
+    let item = "Frozen Heart";
+    assert!(
+        score_of(&r, item) > score_of(&base, item) && rank(&r, item) <= rank(&base, item),
+        "{} -> {}",
+        rank(&base, item),
+        rank(&r, item)
+    );
+    assert!(
+        reasons_of(&r, item)
+            .iter()
+            .any(|s| s.starts_with("vs augments: Jinx (")),
+        "{:?}",
+        reasons_of(&r, item)
+    );
+}

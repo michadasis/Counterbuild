@@ -173,6 +173,327 @@ static SYNERGIES: &[Synergy] = &[
     },
 ];
 
+/// What an enemy's augment adds to how they fight, on the scales of
+/// EnemyProfile (0..1.2): so the items that counter it count more.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Threat {
+    pub name: &'static str,
+    pub heal: f64,
+    pub shield: f64,
+    pub tank: f64,
+    pub auto: f64,
+    pub burst: f64,
+    pub crit: f64,
+}
+
+const T: Threat = Threat {
+    name: "",
+    heal: 0.0,
+    shield: 0.0,
+    tank: 0.0,
+    auto: 0.0,
+    burst: 0.0,
+    crit: 0.0,
+};
+
+static THREATS: &[Threat] = &[
+    // Healing and sustain: anti-heal.
+    Threat {
+        name: "Goredrink",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Soul Siphon",
+        heal: 0.12,
+        crit: 0.25,
+        ..T
+    },
+    Threat {
+        name: "Perseverance",
+        heal: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Restless Restoration",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Dawnbringer's Resolve",
+        heal: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Circle of Death",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Guilty Pleasure",
+        heal: 0.12,
+        ..T
+    },
+    Threat {
+        name: "Vampirism",
+        heal: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Ocean Soul",
+        heal: 0.12,
+        ..T
+    },
+    Threat {
+        name: "Rejuvenation",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Nature is Healing",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Soul Eater",
+        heal: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Siphon",
+        heal: 0.12,
+        ..T
+    },
+    Threat {
+        name: "Demon's Dance",
+        heal: 0.1,
+        auto: 0.05,
+        ..T
+    },
+    Threat {
+        name: "Draw Your Sword",
+        heal: 0.1,
+        auto: 0.1,
+        ..T
+    },
+    Threat {
+        name: "First-Aid Kit",
+        heal: 0.1,
+        shield: 0.1,
+        ..T
+    },
+    Threat {
+        name: "All For You",
+        heal: 0.1,
+        shield: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Critical Healing",
+        heal: 0.1,
+        shield: 0.1,
+        ..T
+    },
+    // Shields: anti-shield.
+    Threat {
+        name: "Big Brain",
+        shield: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Mountain Soul",
+        shield: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Courage of the Colossus",
+        shield: 0.25,
+        tank: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Blue Barrier",
+        shield: 0.15,
+        ..T
+    },
+    // Health and resistances: penetration and max health damage.
+    Threat {
+        name: "Goliath",
+        tank: 0.25,
+        ..T
+    },
+    Threat {
+        name: "Tank Engine",
+        tank: 0.25,
+        ..T
+    },
+    Threat {
+        name: "Celestial Body",
+        tank: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Titan's Resolve",
+        tank: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Steel Your Heart",
+        tank: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Time Warp: Heartsteel",
+        tank: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Mind to Matter",
+        tank: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Outlaw's Grit",
+        tank: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Impassable",
+        tank: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Heavy Hitter",
+        tank: 0.1,
+        auto: 0.1,
+        ..T
+    },
+    // Attack speed and on-hit: Frozen Heart, Randuin's, Thornmail.
+    Threat {
+        name: "Deft",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Lightning Strikes",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Typhoon",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Twice Thrice",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Dual Wield",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Fan The Hammer",
+        auto: 0.2,
+        ..T
+    },
+    Threat {
+        name: "Firebrand",
+        auto: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Light 'Em Up!",
+        auto: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Tap Dancer",
+        auto: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Symphony of War",
+        auto: 0.15,
+        heal: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Marksmage",
+        auto: 0.1,
+        ..T
+    },
+    Threat {
+        name: "It's Critical",
+        auto: 0.05,
+        crit: 0.25,
+        ..T
+    },
+    // Burst: stasis, spell shields, lifelines.
+    Threat {
+        name: "Cerberus",
+        burst: 0.1,
+        auto: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Glass Cannon",
+        burst: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Executioner",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "From Beginning To End",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Keystone Conjurer",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Magic Missile",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "Jeweled Gauntlet",
+        burst: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Vulnerability",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "It's Killing Time",
+        burst: 0.15,
+        ..T
+    },
+    Threat {
+        name: "Thread the Needle",
+        burst: 0.1,
+        ..T
+    },
+    Threat {
+        name: "The Brutalizer",
+        burst: 0.1,
+        ..T
+    },
+];
+
+pub(crate) fn threat(name: &str) -> Option<&'static Threat> {
+    THREATS.iter().find(|t| t.name.eq_ignore_ascii_case(name))
+}
+
 /// How much more an "Upgrade <item>" augment makes its item worth.
 pub(crate) const UPGRADE_BOOST: f64 = 1.5;
 

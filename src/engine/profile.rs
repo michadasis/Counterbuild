@@ -1,5 +1,8 @@
 //! What we know about the enemy team.
 
+use std::collections::HashMap;
+
+use super::augments::{threat, Threat};
 use super::catalog::{Catalog, Item};
 use super::features::*;
 use super::game::{LiveGame, LiveItem, LivePlayer};
@@ -50,6 +53,8 @@ pub struct EnemyProfile {
     /// Normalized, sums to 1 across enemies.
     pub threat: f64,
     pub fed: bool,
+    /// Their augments (ARAM Mayhem) that change how they fight.
+    pub(crate) augments: Vec<&'static Threat>,
 }
 
 /// The threat-weighted summary of the enemy team.
@@ -136,7 +141,7 @@ impl Catalog {
             .any(|li| self.item(li.item_id).is_some_and(|it| it.feat & f != 0))
     }
 
-    fn profile_enemy(&self, p: &LivePlayer) -> EnemyProfile {
+    fn profile_enemy(&self, p: &LivePlayer, augments: &[String]) -> EnemyProfile {
         let ch = self.champion(p.champ_id());
         let mut e = EnemyProfile {
             champ_id: p.champ_id().to_string(),
@@ -225,13 +230,25 @@ impl Catalog {
         }
         heal += ((it[ST_LIFE_STEAL] + it[ST_OMNIVAMP]) / 40.0).min(0.3) + extra_heal.min(0.25);
         shield += extra_shield.min(0.3) + it[ST_HEAL_SHIELD] / 100.0;
+        e.augments = augments.iter().filter_map(|a| threat(a)).collect();
+        let aug = |f: fn(&Threat) -> f64| e.augments.iter().map(|t| f(t)).sum::<f64>();
+        let (a_heal, a_shield, a_tank, a_auto, a_burst, a_crit) = (
+            aug(|t| t.heal),
+            aug(|t| t.shield),
+            aug(|t| t.tank),
+            aug(|t| t.auto),
+            aug(|t| t.burst),
+            aug(|t| t.crit),
+        );
+        heal += a_heal;
+        shield += a_shield;
         e.heal = clamp(heal, 0.0, 1.2);
         e.shield = clamp(shield, 0.0, 1.2);
         e.cc = tr.cc;
 
         let all = ad_g + ap_g + def_g;
         let off_share = if all > 0.0 { (ad_g + ap_g) / all } else { 0.5 };
-        e.burst = tr.burst * (0.75 + 0.5 * off_share);
+        e.burst = tr.burst * (0.75 + 0.5 * off_share) + a_burst;
         if matches!(
             ks,
             KS_ELECTROCUTE | KS_DARK_HARVEST | KS_HAIL_BLADES | KS_FIRST_STRIKE | KS_COMET
@@ -239,15 +256,15 @@ impl Catalog {
             e.burst += 0.1;
         }
         e.burst = clamp(e.burst, 0.0, 1.2);
-        e.auto = tr.auto + it[ST_AS] / 200.0 + it[ST_CRIT] / 200.0;
+        e.auto = tr.auto + it[ST_AS] / 200.0 + it[ST_CRIT] / 200.0 + a_auto;
         if ks == KS_LETHAL_TEMPO || ks == KS_PRESS_ATTACK {
             e.auto += 0.15;
         }
         e.auto = clamp(e.auto, 0.0, 1.2);
-        e.crit = clamp(it[ST_CRIT] / 100.0, 0.0, 1.0);
+        e.crit = clamp(it[ST_CRIT] / 100.0 + a_crit, 0.0, 1.0);
         let def_share = if all > 0.0 { def_g / all } else { 0.0 };
         e.tank = clamp(
-            0.55 * tr.tank + 0.6 * def_share + it[ST_HP] / 4000.0,
+            0.55 * tr.tank + 0.6 * def_share + it[ST_HP] / 4000.0 + a_tank,
             0.0,
             1.2,
         );
@@ -256,8 +273,14 @@ impl Catalog {
     }
 
     /// Profiles every enemy and summarizes the team. me is the index of the
-    /// player in g.all_players.
-    pub fn build_context(&self, g: &LiveGame, me: usize) -> Context {
+    /// player in g.all_players; augments are the enemies' augments by
+    /// player (riot id, or summoner name without one).
+    pub fn build_context(
+        &self,
+        g: &LiveGame,
+        me: usize,
+        augments: &HashMap<String, Vec<String>>,
+    ) -> Context {
         let mut ctx = Context {
             game_minutes: g.game_data.game_time / 60.0,
             ..Default::default()
@@ -274,7 +297,13 @@ impl Catalog {
                 }
                 continue;
             }
-            let e = self.profile_enemy(p);
+            let key = if p.riot_id.is_empty() {
+                &p.summoner_name
+            } else {
+                &p.riot_id
+            };
+            let augs = augments.get(key).map_or(&[][..], |a| a.as_slice());
+            let e = self.profile_enemy(p, augs);
             lvl_sum += e.level as f64;
             ctx.enemies.push(e);
         }
@@ -344,6 +373,24 @@ impl Catalog {
 }
 
 impl Context {
+    /// The enemies whose augments raise f's kind of threat, as "Vladimir
+    /// (Goliath)", the biggest threats first.
+    pub(crate) fn augment_sources(&self, f: fn(&Threat) -> f64) -> Vec<String> {
+        self.enemies
+            .iter()
+            .filter_map(|e| {
+                let names: Vec<&str> = e
+                    .augments
+                    .iter()
+                    .filter(|t| f(t) > 0.0)
+                    .map(|t| t.name)
+                    .collect();
+                (!names.is_empty()).then(|| format!("{} ({})", e.name, names.join(", ")))
+            })
+            .take(2)
+            .collect()
+    }
+
     /// Up to n enemy names with the highest value of f (at least min).
     pub(crate) fn top_by(
         &self,

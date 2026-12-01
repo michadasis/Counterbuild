@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::archetype::{pick_archetype, Archetype, Archetype::*};
-use super::augments::{synergy, Synergy, UPGRADE_BOOST};
+use super::augments::{synergy, Synergy, Threat, UPGRADE_BOOST};
 use super::catalog::{Catalog, Item};
 use super::features::*;
 use super::game::{LiveGame, LiveItem};
@@ -22,6 +22,8 @@ pub struct Options {
     pub meta: Option<Meta>,
     /// The augments the player took (ARAM Mayhem), by name.
     pub augments: Vec<String>,
+    /// Enemy augments by player (riot id, or summoner name without one).
+    pub enemy_augments: HashMap<String, Vec<String>>,
 }
 
 /// What players most often build on a champion, from a stats site.
@@ -196,6 +198,19 @@ const FLAT_COUNTER: [(Feature, f64); 17] = [
     (F_ALLY_CLEANSE, 250.0),
     (F_ON_HIT, 450.0),
 ];
+
+/// The part of an enemy augment that a counter feature answers.
+fn augment_kind(f: Feature) -> Option<fn(&Threat) -> f64> {
+    Some(match f {
+        F_ANTI_HEAL => |t| t.heal,
+        F_ANTI_SHIELD => |t| t.shield,
+        F_TANK_BUST | F_ARMOR_SHRED | F_MR_SHRED => |t| t.tank,
+        F_ANTI_AUTO | F_ANTI_ATTACK_SPEED => |t| t.auto,
+        F_ANTI_CRIT => |t| t.crit,
+        F_STASIS | F_SPELL_SHIELD | F_LIFELINE => |t| t.burst,
+        _ => return None,
+    })
+}
 
 fn pen_mult(r: f64, pct: f64, flat: f64) -> f64 {
     let eff = (r * (1.0 - pct) - flat).max(0.0);
@@ -530,6 +545,10 @@ impl Scorer<'_> {
                 let l = self.feature_label(f);
                 if !l.is_empty() {
                     reasons.push(reason(l, cv + passive * fit * 1.6 * i * 0.5));
+                }
+                let by = augment_kind(f).map(|k| self.ctx.augment_sources(k));
+                if let Some(by) = by.filter(|b| !b.is_empty()) {
+                    reasons.push(reason(format!("vs augments: {}", by.join(", ")), cv));
                 }
             }
         }
@@ -1091,7 +1110,7 @@ impl Catalog {
 
         let (arch, phys_mine) = pick_archetype(ch, &my_stats, Some(ap), res.level, support);
         res.archetype = arch.name().into();
-        let ctx = self.build_context(g, me);
+        let ctx = self.build_context(g, me, &opt.enemy_augments);
         res.enemy_phys = ctx.phys;
         for e in &ctx.enemies {
             res.enemies.push(EnemyView {
