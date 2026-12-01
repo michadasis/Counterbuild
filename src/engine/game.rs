@@ -64,6 +64,22 @@ pub struct LivePlayerSelf {
     pub riot_id_game_name: String,
     #[serde(default, deserialize_with = "nd")]
     pub summoner_name: String,
+    #[serde(default, deserialize_with = "nd")]
+    pub abilities: Abilities,
+}
+
+/// The active player's abilities. Only W is read: Kayn's Shadow Assassin
+/// casts its own (KaynAssW).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Abilities {
+    #[serde(default, deserialize_with = "nd", rename = "W")]
+    pub w: Ability,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Ability {
+    #[serde(default, deserialize_with = "nd")]
+    pub id: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

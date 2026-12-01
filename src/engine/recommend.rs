@@ -2,11 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::archetype::{pick_archetype, Archetype, Archetype::*};
+use super::archetype::{kayn_form, pick_archetype, Archetype, Archetype::*};
 use super::augments::{synergy, Synergy, Threat, UPGRADE_BOOST};
 use super::catalog::{Catalog, Item};
 use super::features::*;
-use super::game::{LiveGame, LiveItem};
+use super::game::{LiveGame, LiveItem, LivePlayer};
 use super::profile::{clamp, Context};
 use super::stats::*;
 
@@ -36,6 +36,8 @@ pub struct Meta {
     pub wr: HashMap<i32, f64>,
     /// Item id to typical build slot (1 = first completed item), when known.
     pub slot: HashMap<i32, f64>,
+    /// The most picked starting items, most picked first.
+    pub starter: Vec<i32>,
     /// For example "OP.GG".
     pub source: String,
 }
@@ -163,6 +165,8 @@ struct Scorer<'a> {
     syn: Vec<&'static Synergy>,
     /// Items an augment upgrades: the augment and how much more they're worth.
     upgrades: HashMap<i32, (String, f64)>,
+    /// Items only the other Kayn form builds.
+    other_form: &'static [i32],
 }
 
 /// Boosts for items whose passive fits how an archetype plays.
@@ -212,6 +216,13 @@ fn augment_kind(f: Feature) -> Option<fn(&Threat) -> f64> {
         _ => return None,
     })
 }
+
+const SCORCHCLAW: i32 = 1101;
+const GUSTWALKER: i32 = 1102;
+const MOSSTOMPER: i32 = 1103;
+const WORLD_ATLAS: i32 = 3865;
+/// The jungle pets, each under two ids.
+const JUNGLE_PETS: [i32; 6] = [SCORCHCLAW, GUSTWALKER, MOSSTOMPER, 1105, 1106, 1107];
 
 fn pen_mult(r: f64, pct: f64, flat: f64) -> f64 {
     let eff = (r * (1.0 - pct) - flat).max(0.0);
@@ -732,9 +743,15 @@ impl Scorer<'_> {
     /// Whether a pick is outside the community builds for this champion, so
     /// the overlay can say so.
     fn off_meta(&self, id: i32) -> bool {
-        let Some(m) = self.meta else { return false };
-        if m.slot.is_empty() || self.core.contains(&id) || self.upgrades.contains_key(&id) {
+        if self.core.contains(&id) || self.upgrades.contains_key(&id) {
             return false; // items pinned in "core" or upgraded by an augment are the player's own choice
+        }
+        if self.other_form.contains(&id) {
+            return true; // OP.GG's Kayn builds mix both forms
+        }
+        let Some(m) = self.meta else { return false };
+        if m.slot.is_empty() {
+            return false;
         }
         !m.slot.contains_key(&id) && m.pop.get(&id).copied().unwrap_or(0.0) == 0.0
     }
@@ -1012,6 +1029,40 @@ impl Catalog {
         })
     }
 
+    /// What a jungler or support starts with on Summoner's Rift while they
+    /// don't have it: a pet (OP.GG's for the champion, else one that suits
+    /// the build) or World Atlas.
+    fn role_starter(
+        &self,
+        me: &LivePlayer,
+        owned: &[i32],
+        support: bool,
+        arch: Archetype,
+        meta: Option<&Meta>,
+    ) -> Option<&Item> {
+        let id = if me.has_smite() {
+            if owned.iter().any(|id| JUNGLE_PETS.contains(id)) {
+                return None;
+            }
+            let usual = match arch {
+                Tank | TankSupport => MOSSTOMPER,
+                ApMage | ApAssassin | ApBruiser | ApOnHit => GUSTWALKER,
+                _ => SCORCHCLAW,
+            };
+            meta.and_then(|m| m.starter.iter().find(|id| JUNGLE_PETS.contains(id)))
+                .copied()
+                .unwrap_or(usual)
+        } else if support {
+            if owned.iter().any(|&id| self.is_support_item(id)) {
+                return None;
+            }
+            WORLD_ATLAS
+        } else {
+            return None;
+        };
+        self.item(id)
+    }
+
     /// Computes the overlay content for the current game state.
     pub fn recommend(&self, g: &LiveGame, opt: &Options) -> Result {
         let mut res = Result {
@@ -1109,8 +1160,13 @@ impl Catalog {
         }
         let free_slots = 6 - used;
 
-        let (arch, phys_mine) = pick_archetype(ch, &my_stats, Some(ap), res.level, support);
+        let (mut arch, phys_mine) = pick_archetype(ch, &my_stats, Some(ap), res.level, support);
         res.archetype = arch.name().into();
+        let form = kayn_form(self, g, me_p, &owned);
+        if let Some(f) = form {
+            arch = f.archetype(arch);
+            res.archetype = f.name().into();
+        }
         let ctx = self.build_context(g, me, &opt.enemy_augments);
         res.enemy_phys = ctx.phys;
         for e in &ctx.enemies {
@@ -1154,6 +1210,7 @@ impl Catalog {
             aug_stat: [""; NUM_STATS],
             syn: Vec::new(),
             upgrades: HashMap::new(),
+            other_form: form.map_or(&[], |f| f.other_items()),
         };
         if let Some(m) = opt.meta.as_ref().filter(|m| !m.pop.is_empty()) {
             s.meta = Some(m);
@@ -1465,6 +1522,18 @@ impl Catalog {
 
         if let Some(target) = res.picks.first().and_then(|p| self.item(p.id)) {
             res.buy_now = self.plan_buy(target, &owned, res.gold, free_slots);
+        }
+        if map_id == 11 {
+            if let Some(it) = self.role_starter(me_p, &owned, support, arch, opt.meta.as_ref()) {
+                res.buy_now = Some(BuyAdvice {
+                    id: it.id,
+                    name: it.name.clone(),
+                    cost: it.cost,
+                    short: (it.cost - res.gold).max(0),
+                    label: "Buy now".into(),
+                    ..Default::default()
+                });
+            }
         }
         res.counter = s.urgent_counter(&res, &owned, free_slots, map_id);
         res

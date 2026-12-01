@@ -64,6 +64,8 @@ struct LoopState {
     game_start: Option<SystemTime>,
     /// The last panel shown in a game, and when.
     last_frame: Option<(Frame, Instant)>,
+    /// Kayn's form and W spell as last logged.
+    kayn: String,
 }
 
 #[derive(Default)]
@@ -406,6 +408,16 @@ impl App {
             enemy_augments,
         };
         let mut res = cat.recommend(&g, &opts);
+        if champ == "Kayn" {
+            let form = format!(
+                "{} build, W spell {}",
+                res.archetype, g.active_player.abilities.w.id
+            );
+            let changed = std::mem::replace(&mut lock(&self.lp).kayn, form.clone()) != form;
+            if changed {
+                self.log(&format!("Kayn: {form}"));
+            }
+        }
         if !res.supported {
             if res.note.is_empty() {
                 return Frame {

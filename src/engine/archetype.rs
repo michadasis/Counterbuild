@@ -1,7 +1,7 @@
 //! The build family the engine scores items for.
 
-use super::catalog::Champion;
-use super::game::LivePlayerSelf;
+use super::catalog::{Catalog, Champion};
+use super::game::{LiveGame, LivePlayer, LivePlayerSelf};
 use super::stats::*;
 use super::traits::Trait;
 
@@ -393,4 +393,106 @@ pub(crate) fn pick_archetype(
         a = Tank;
     }
     (a, phys)
+}
+
+/// Kayn's forms build differently: Rhaast as a bruiser, the Shadow Assassin
+/// on lethality.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum KaynForm {
+    Rhaast,
+    ShadowAssassin,
+}
+
+impl KaynForm {
+    pub fn name(self) -> &'static str {
+        match self {
+            KaynForm::Rhaast => "Rhaast",
+            KaynForm::ShadowAssassin => "Shadow Assassin",
+        }
+    }
+
+    /// The items only the other form builds.
+    pub fn other_items(self) -> &'static [i32] {
+        match self {
+            KaynForm::Rhaast => &ASSASSIN_ITEMS,
+            KaynForm::ShadowAssassin => &RHAAST_ITEMS,
+        }
+    }
+
+    /// The archetype a form builds as, from the one its stats gave.
+    pub fn archetype(self, a: Archetype) -> Archetype {
+        match (self, a) {
+            (KaynForm::ShadowAssassin, AdBruiser) => AdAssassin,
+            (KaynForm::Rhaast, AdAssassin) => AdBruiser,
+            _ => a,
+        }
+    }
+}
+
+/// Items only one form builds. Voltaic Cyclosword, Eclipse, Serylda's Grudge
+/// and Guardian Angel go in both, and Voltaic usually comes before the form.
+const RHAAST_ITEMS: [i32; 5] = [
+    3071, // Black Cleaver
+    6333, // Death's Dance
+    3065, // Spirit Visage
+    3053, // Sterak's Gage
+    6610, // Sundered Sky
+];
+const ASSASSIN_ITEMS: [i32; 7] = [
+    6697, // Hubris
+    3036, // Lord Dominik's Regards
+    6696, // Axiom Arc
+    3814, // Edge of Night
+    3142, // Youmuu's Ghostblade
+    6695, // Serpent's Fang
+    6701, // Opportunity
+];
+
+/// Which form Kayn has or is heading for. The Shadow Assassin's W shows it
+/// once he has it. Before that, the items only one form builds; before
+/// those, the enemy team: damaging melee champions fills Rhaast's orbs and
+/// ranged ones the Shadow Assassin's, so 3 or more melee enemies make Rhaast.
+pub(crate) fn kayn_form(
+    c: &Catalog,
+    g: &LiveGame,
+    me: &LivePlayer,
+    owned: &[i32],
+) -> Option<KaynForm> {
+    if me.champ_id() != "Kayn" {
+        return None;
+    }
+    if g.active_player
+        .abilities
+        .w
+        .id
+        .eq_ignore_ascii_case("KaynAssW")
+    {
+        return Some(KaynForm::ShadowAssassin);
+    }
+    let count = |set: &[i32]| owned.iter().filter(|id| set.contains(id)).count();
+    let (r, a) = (count(&RHAAST_ITEMS), count(&ASSASSIN_ITEMS));
+    if r != a {
+        return Some(if r > a {
+            KaynForm::Rhaast
+        } else {
+            KaynForm::ShadowAssassin
+        });
+    }
+    let enemies: Vec<&LivePlayer> = g
+        .all_players
+        .iter()
+        .filter(|p| !p.team.eq_ignore_ascii_case(&me.team))
+        .collect();
+    if enemies.is_empty() {
+        return None;
+    }
+    let melee = enemies
+        .iter()
+        .filter(|p| c.champion(p.champ_id()).is_some_and(|ch| ch.melee))
+        .count();
+    Some(if 2 * melee >= enemies.len() {
+        KaynForm::Rhaast
+    } else {
+        KaynForm::ShadowAssassin
+    })
 }

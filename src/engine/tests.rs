@@ -167,6 +167,7 @@ fn meta(pop: &[(i32, f64)], wr: &[(i32, f64)], slot: &[(i32, f64)]) -> Meta {
         wr: wr.iter().copied().collect(),
         slot: slot.iter().copied().collect(),
         source: "OP.GG".into(),
+        ..Default::default()
     }
 }
 
@@ -1311,4 +1312,136 @@ fn tank_vs_attack_speed_augments() {
         "{:?}",
         reasons_of(&r, item)
     );
+}
+
+/// OP.GG's Kayn jungle build on 16.23, which mixes both forms.
+fn kayn_meta() -> Meta {
+    Meta {
+        starter: vec![1102, 2003],
+        ..meta(
+            &[
+                (6699, 1.0),
+                (3071, 1.0),
+                (6333, 1.0),
+                (3142, 0.65),
+                (6697, 0.4),
+                (3026, 0.65),
+                (3036, 0.38),
+                (3814, 0.65),
+                (6695, 0.2),
+            ],
+            &[],
+            &[
+                (6699, 1.0),
+                (3071, 2.0),
+                (6333, 3.38),
+                (3036, 4.0),
+                (3814, 4.41),
+                (6695, 5.0),
+                (3026, 5.48),
+                (3142, 6.0),
+            ],
+        )
+    }
+}
+
+fn kayn_vs(items: &[i32], enemies: &[&'static str]) -> LiveGame {
+    let others: Vec<Pl> = enemies.iter().map(|&c| pl(c, "CHAOS", 9)).collect();
+    with_stats(
+        &CAT,
+        mk_game(
+            pl("Kayn", "ORDER", 9).pos("JUNGLE").smite().items(items),
+            1300.0,
+            14.0,
+            &others,
+        ),
+    )
+}
+
+const MELEE: [&str; 5] = ["Darius", "Garen", "Jax", "LeeSin", "Leona"];
+const RANGED: [&str; 5] = ["Jinx", "Lux", "Ezreal", "Xerath", "Leona"];
+
+/// Kayn builds for the form he is heading for: Rhaast against melee teams,
+/// the Shadow Assassin against ranged ones, Voltaic Cyclosword first either
+/// way. The other form's items fall behind OP.GG's rest.
+#[test]
+fn kayn_forms() {
+    let r = rec_all(&kayn_vs(&[], &MELEE), &[], Some(kayn_meta()));
+    assert_eq!(r.archetype, "Rhaast");
+    assert_eq!(
+        names(&r)[..3],
+        ["Voltaic Cyclosword", "Black Cleaver", "Death's Dance"]
+    );
+    assert!(rank(&r, "Hubris") > 5, "{:?}", names(&r));
+    let r = rec_all(&kayn_vs(&[6699], &RANGED), &[], Some(kayn_meta()));
+    assert_eq!(r.archetype, "Shadow Assassin");
+    assert_eq!(names(&r)[0], "Hubris");
+    assert!(rank(&r, "Black Cleaver") > 5, "{:?}", names(&r));
+    // His items show the form he took, whoever he fought.
+    let r = rec_all(&kayn_vs(&[6699, 6697], &MELEE), &[], Some(kayn_meta()));
+    assert_eq!(r.archetype, "Shadow Assassin");
+    let r = rec_all(&kayn_vs(&[6699, 3071], &RANGED), &[], Some(kayn_meta()));
+    assert_eq!(r.archetype, "Rhaast");
+    // The Shadow Assassin's own W settles it.
+    let mut g = kayn_vs(&[6699, 3071], &MELEE);
+    g.active_player.abilities.w.id = "KaynAssW".into();
+    assert_eq!(rec(&g).archetype, "Shadow Assassin");
+    // And in ARAM, with no jungle pet.
+    g.game_data.map_number = 12;
+    g.all_players[0].summoner_spells = Default::default();
+    let r = rec(&g);
+    assert_eq!(r.archetype, "Shadow Assassin");
+    assert!(r.buy_now.is_none_or(|b| b.id != 1102 && b.id != 1101));
+    assert_ne!(
+        rec(&with_stats(
+            &CAT,
+            mk_game(
+                pl("Talon", "ORDER", 9),
+                0.0,
+                14.0,
+                &[pl("Jinx", "CHAOS", 9)]
+            )
+        ))
+        .archetype,
+        "Shadow Assassin"
+    );
+}
+
+/// A jungler starts with a pet, OP.GG's for the champion when it lists one,
+/// and a support with World Atlas, until they have one.
+#[test]
+fn role_starters() {
+    let start = |me: Pl, m: Option<Meta>| {
+        let g = with_stats(&CAT, mk_game(me, 500.0, 0.2, &level1_enemies()));
+        let r = CAT.recommend(
+            &g,
+            &Options {
+                meta: m,
+                ..Default::default()
+            },
+        );
+        r.buy_now.map(|b| b.name).unwrap_or_default()
+    };
+    let kayn = || pl("Kayn", "ORDER", 1).pos("JUNGLE").smite();
+    assert_eq!(start(kayn(), Some(kayn_meta())), "Gustwalker Hatchling");
+    assert_eq!(start(kayn(), None), "Scorchclaw Pup");
+    assert_eq!(
+        start(pl("Sejuani", "ORDER", 1).pos("JUNGLE").smite(), None),
+        "Mosstomper Seedling"
+    );
+    let has_pet = start(kayn().items(&[1107]), Some(kayn_meta()));
+    assert!(
+        !has_pet.is_empty() && !has_pet.contains("Pup") && !has_pet.contains("Hatchling"),
+        "{has_pet}"
+    );
+    assert_eq!(
+        start(pl("Leona", "ORDER", 1).pos("UTILITY"), None),
+        "World Atlas"
+    );
+    assert_ne!(
+        start(pl("Leona", "ORDER", 1).pos("UTILITY").items(&[3865]), None),
+        "World Atlas"
+    );
+    let mid = start(pl("Ahri", "ORDER", 1).pos("MIDDLE"), None);
+    assert!(mid != "World Atlas" && !mid.contains("Hatchling"), "{mid}");
 }

@@ -16,6 +16,8 @@ pub(crate) struct Extracted {
     pub wr: HashMap<i32, f64>,
     /// Typical build slot (1 = first completed item).
     pub slot: HashMap<i32, f64>,
+    /// The starting items, most picked first.
+    pub starter: Vec<i32>,
     pub entries: usize,
     pub how: String,
 }
@@ -370,7 +372,21 @@ fn extract_tree(cat: &Catalog, v: &Value, how: &str) -> Extracted {
     w.walk(v, "");
     let mut ex = finish(cat, &w.entries, how);
     ex.slot = slots_from(cat, v);
+    ex.starter = starters_from(v);
     ex
+}
+
+/// The starting items, from the most picked starting set down.
+fn starters_from(v: &Value) -> Vec<i32> {
+    let mut sets = as_list(v.get("data").and_then(|d| d.get("starter_items")));
+    sets.sort_by(|a, b| entry_pick(b).total_cmp(&entry_pick(a)));
+    let mut out = Vec::new();
+    for id in sets.into_iter().flat_map(entry_ids) {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
 }
 
 /// v as a list of build entries (one entry or a list of them).

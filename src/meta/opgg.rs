@@ -51,6 +51,8 @@ pub(crate) struct Cached {
     pub wr: HashMap<i32, f64>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub slot: HashMap<i32, f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starter: Vec<i32>,
     #[serde(default)]
     pub how: String,
     #[serde(default = "epoch", with = "rfc3339")]
@@ -404,6 +406,7 @@ impl Provider {
             pop: c.pop,
             wr: c.wr,
             slot: c.slot,
+            starter: c.starter,
             source: "OP.GG".into(),
         })
     }
@@ -434,6 +437,7 @@ impl Provider {
             pop: ex.pop,
             wr: ex.wr,
             slot: ex.slot,
+            starter: ex.starter,
             how: ex.how.clone(),
             fetched: SystemTime::now(),
         };

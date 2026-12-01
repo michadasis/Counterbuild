@@ -756,6 +756,16 @@ fn parse_repr_values() {
     }
 }
 
+/// OP.GG's real answer for Kayn in the jungle: Scorchclaw Pup and a Health
+/// Potion to start, Voltaic Cyclosword first.
+#[test]
+fn opgg_text_starter() {
+    let text = String::from_utf8(testdata("opgg_kayn_jungle.txt")).unwrap();
+    let ex = extract_result(&cat(), &text_result(&text)).0.unwrap();
+    assert_eq!(ex.starter, [1101, 2003]);
+    assert_eq!(ex.slot.get(&6699), Some(&1.0));
+}
+
 /// OP.GG's real ARAM answer for Soraka, where Moonstone Renewer is the first
 /// item, Warmog's comes in the core build and Redemption is a 4th/5th item.
 #[test]
