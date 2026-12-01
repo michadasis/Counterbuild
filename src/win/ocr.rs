@@ -22,7 +22,7 @@ use windows_future::AsyncStatus;
 
 use counterbuild::app::{OcrLine, OcrWord, ScreenReader};
 
-use super::sys::{game_area, Dib};
+use super::sys::{at_full_speed, game_area, Dib};
 
 /// Our overlay window, so its own text is masked out of captures.
 pub static OVERLAY: AtomicIsize = AtomicIsize::new(0);
@@ -165,6 +165,7 @@ fn recognize(eng: &OcrEngine, pix: &[u8], w: u32, h: u32) -> Result<Vec<Vec<RawW
             s => return Err(format!("OCR failed (status {})", s.0)),
         }
         if Instant::now() > deadline {
+            let _ = op.Cancel();
             return Err("OCR timed out".into());
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -333,7 +334,7 @@ pub fn augment_reader(log: Arc<dyn Fn(&str) + Send + Sync>) -> ScreenReader {
             return Ok(None);
         }
         let eng = engine.get_or_init(|| {
-            let e = Engine::start();
+            let e = at_full_speed(Engine::start);
             if e.as_ref().is_ok_and(|e| !e.english) {
                 log("augment cards: Windows has no English text recognition, so card names may not be read. \
                      Add English in Settings, Time & language, Language & region.");
@@ -351,7 +352,7 @@ pub fn augment_reader(log: Arc<dyn Fn(&str) + Send + Sync>) -> ScreenReader {
         } else {
             (pix, w, h)
         };
-        let raw = eng.read(pix, w, h)?;
+        let raw = at_full_speed(|| eng.read(pix, w, h))?;
         Ok(Some(to_lines(raw, w, h)))
     })
 }

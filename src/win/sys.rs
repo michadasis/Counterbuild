@@ -16,7 +16,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
-    BELOW_NORMAL_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
     PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
 };
 use windows::Win32::UI::HiDpi::{
@@ -69,13 +69,37 @@ pub fn local_clock() -> String {
 /// (EcoQoS): lower clock speeds or efficient cores, which on a laptop leaves
 /// more of the shared power and heat budget to the game.
 pub fn yield_to_game() {
+    set_background(true);
+}
+
+/// Runs f at normal priority and full speed, then yields to the game again.
+/// Windows' text recognition starves below normal priority while the game
+/// keeps every core busy: a read that takes 15 ms took 5 to 15 seconds and
+/// timed out.
+pub fn at_full_speed<T>(f: impl FnOnce() -> T) -> T {
+    set_background(false);
+    let r = f();
+    set_background(true);
+    r
+}
+
+fn set_background(on: bool) {
     unsafe {
         let me = GetCurrentProcess();
-        let _ = SetPriorityClass(me, BELOW_NORMAL_PRIORITY_CLASS);
+        let class = if on {
+            BELOW_NORMAL_PRIORITY_CLASS
+        } else {
+            NORMAL_PRIORITY_CLASS
+        };
+        let _ = SetPriorityClass(me, class);
         let state = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-            StateMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if on {
+                PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            } else {
+                0
+            },
         };
         // Ignored before Windows 10 1709.
         let _ = SetProcessInformation(
