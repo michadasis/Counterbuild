@@ -12,13 +12,13 @@ pub struct Picked {
 }
 
 /// How far from a title's center the cursor can be and still be on its card,
-/// as a fraction of the width read for the titles (cards are about 300 px
-/// wide at 1080p, in a strip 1460 px wide).
-const CARD_HALF_WIDTH: f64 = 0.1;
-/// The cards reach from above the strip read for the titles to their reroll
-/// buttons well below it (the strip's height is 1).
-const CARD_TOP: f64 = -0.5;
-const CARD_BOTTOM: f64 = 2.2;
+/// as a fraction of the width read for the titles: at 1080p the cards are
+/// 317 px wide and 50 px apart, in a strip 1459 px wide.
+const CARD_HALF_WIDTH: f64 = 0.105;
+/// The cards reach from y 194 to their reroll buttons at y 781, and the
+/// strip read for the titles from y 302 to 582 (its height is 1).
+const CARD_TOP: f64 = -0.4;
+const CARD_BOTTOM: f64 = 1.75;
 /// Reads in a row without the cards before they count as gone. One can miss
 /// them while a card turns over after a reroll.
 const GONE_READS: u32 = 2;
@@ -188,7 +188,7 @@ mod tests {
         t.game(SystemTime::UNIX_EPOCH);
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
         t.pointer(0.26, 0.4);
-        t.pointer(0.74, 1.8); // the third card's reroll button
+        t.pointer(0.74, 1.6); // the third card's reroll button
         t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
         t.pointer(0.52, 0.3);
         assert!(t.missed().is_none(), "one read without the cards");
@@ -204,17 +204,17 @@ mod tests {
     fn rerolls_and_misses_are_not_picks() {
         let mut t = PickTracker::default();
         t.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        t.pointer(0.75, 1.9);
+        t.pointer(0.75, 1.6);
         t.missed(); // the card turning over
         t.seen(offer(&["Goliath", "Eureka", "Jeweled Gauntlet"]));
         // A read that missed a card keeps it.
         t.seen(offer(&["Goliath", "Eureka"]));
         t.missed();
         assert_eq!(t.missed().unwrap().name, "Jeweled Gauntlet");
-        // Off the cards, between them, or below the reroll buttons: no hover.
+        // Between the cards, or below the reroll buttons on the tooltip: no hover.
         let mut t2 = PickTracker::default();
         t2.seen(offer(&["Goliath", "Eureka", "Typhoon"]));
-        for (x, y) in [(0.375, 0.5), (0.5, 3.0), (0.95, 0.5)] {
+        for (x, y) in [(0.375, 0.5), (0.5, 1.95), (0.95, 0.5)] {
             t2.pointer(x, y);
         }
         t2.missed();

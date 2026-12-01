@@ -569,6 +569,52 @@ mod tests {
         );
     }
 
+    /// The choice from the Lux game where the panel kept showing the build:
+    /// three prismatic cards, the middle one hovered and glowing. The strip
+    /// read for titles, from a 1456x819 screenshot scaled back to 1080p.
+    #[test]
+    fn real_lux_cards() {
+        let eng = match Engine::start() {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("SKIP: Windows OCR not available: {e}");
+                return;
+            }
+        };
+        let img = Rgba::from_png(include_bytes!("../../testdata/mayhem_cards_lux.png")).unwrap();
+        let raw = eng.read(bgra(&img), img.w, img.h).unwrap();
+        let lines = to_lines(raw, img.w, img.h);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| {
+                l.iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        eprintln!("OCR: {text:?}");
+        let names: BTreeMap<i32, String> = [
+            (1018, "Courage of the Colossus"),
+            (1030, "Eureka"),
+            (1095, "Windspeaker's Blessing"),
+            (1001, "Titan's Resolve"),
+            (1205, "ADAPt"),
+        ]
+        .map(|(k, v)| (k, v.to_string()))
+        .into();
+        let cards = rate_cards(&lines, &merge_augments(&[], &names)).unwrap_or_default();
+        let got: Vec<&str> = cards.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            got,
+            [
+                "Courage of the Colossus",
+                "Eureka",
+                "Windspeaker's Blessing"
+            ]
+        );
+    }
+
     /// The strip read for card titles covers where they are (41% of the
     /// height at 1080p), and shrinking a 1440p capture to 1080p keeps the
     /// right size.
