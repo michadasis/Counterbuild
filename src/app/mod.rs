@@ -22,7 +22,7 @@ use self::augments::read_offer;
 pub use self::augments::{augment_mode, rate_cards, OcrLine, OcrWord};
 use self::board::{read_panel, IconSet};
 pub use self::board::{PANEL_H, PANEL_W, PANEL_X, PANEL_Y};
-pub use self::config::{Config, POSITIONS};
+pub use self::config::{Config, CUSTOM, POSITIONS};
 pub use self::data::{Data, DataIcons};
 pub use self::history::History;
 pub use self::live::Live;
@@ -307,6 +307,17 @@ impl App {
                 Frame::default()
             }
         }
+    }
+
+    /// A panel with only a message, in the current size and opacity.
+    pub fn message(&self, msg: &str) -> Frame {
+        let cfg = self.config();
+        let style = Style {
+            scale: self.scale(),
+            opacity: cfg.opacity,
+            hotkey: cfg.hotkey,
+        };
+        self.status(msg, &style)
     }
 
     fn status(&self, msg: &str, style: &Style) -> Frame {

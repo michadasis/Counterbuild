@@ -13,6 +13,10 @@ pub struct Config {
     pub position: String,
     pub offset_x: i32,
     pub offset_y: i32,
+    /// Where the panel's top left corner was dragged to, as a share of the
+    /// game window (position "custom").
+    pub custom_x: f64,
+    pub custom_y: f64,
     pub scale: f64,
     pub opacity: f64,
     pub max_items: i32,
@@ -37,6 +41,8 @@ pub struct Config {
 
 /// The positions the tray menu offers.
 pub const POSITIONS: [&str; 5] = ["right", "top-right", "left", "top-left", "bottom-left"];
+/// The position of a panel dragged into place, at customX and customY.
+pub const CUSTOM: &str = "custom";
 
 impl Default for Config {
     fn default() -> Config {
@@ -45,6 +51,8 @@ impl Default for Config {
             position: "right".into(),
             offset_x: 0,
             offset_y: 0,
+            custom_x: 0.0,
+            custom_y: 0.0,
             scale: 1.0,
             opacity: 0.94,
             max_items: 3,
@@ -123,8 +131,11 @@ impl Config {
         }
         self.position = POSITIONS
             .iter()
+            .chain(&[CUSTOM])
             .find(|p| p.eq_ignore_ascii_case(&self.position))
             .map_or(d.position.clone(), |p| p.to_string());
+        self.custom_x = self.custom_x.clamp(0.0, 1.0);
+        self.custom_y = self.custom_y.clamp(0.0, 1.0);
         if !(0.5..=3.0).contains(&self.scale) {
             self.scale = d.scale;
         }

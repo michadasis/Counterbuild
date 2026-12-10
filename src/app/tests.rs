@@ -303,3 +303,23 @@ fn panel_stays_through_a_failed_poll() {
         assert!(a.step().show, "panel gone on poll {i}");
     }
 }
+
+/// A panel dragged into place keeps its spot, as a share of the game window.
+#[test]
+fn config_custom_position() {
+    let dir = temp_dir();
+    let p = dir.join("config.json");
+    std::fs::write(
+        &p,
+        r#"{"position": "Custom", "customX": 1.4, "customY": 0.25}"#,
+    )
+    .unwrap();
+    let (c, err) = Config::load(&p);
+    assert!(err.is_none(), "{err:?}");
+    assert_eq!(
+        (c.position.as_str(), c.custom_x, c.custom_y),
+        ("custom", 1.0, 0.25)
+    );
+    std::fs::write(&p, r#"{"position": "middle"}"#).unwrap();
+    assert_eq!(Config::load(&p).0.position, "right");
+}

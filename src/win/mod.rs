@@ -19,7 +19,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
-    MOD_SHIFT, MOD_WIN,
+    MOD_SHIFT, MOD_WIN, VK_ESCAPE, VK_RETURN,
 };
 use windows::Win32::UI::Shell::{
     ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD,
@@ -27,7 +27,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use counterbuild::app::{App, Config, Frame, Logger, POSITIONS};
+use counterbuild::app::{App, Config, Frame, Logger, CUSTOM, POSITIONS};
 
 use self::sys::*;
 
@@ -54,6 +54,7 @@ const CMD_META: usize = 302;
 const CMD_AUGMENTS: usize = 303;
 const CMD_SETTINGS: usize = 400;
 const CMD_FOLDER: usize = 401;
+const CMD_MOVE: usize = 402;
 /// Correcting augment i you took: CMD_AUG_BASE + i * AUG_STRIDE + card, or
 /// + AUG_FORGET to forget it.
 const CMD_AUG_BASE: usize = 500;
@@ -79,6 +80,11 @@ struct Ui {
     ticks: u64,
     /// Whether augment cards are on screen and the cursor is followed closely.
     choosing: bool,
+    /// Whether the panel is being dragged into place, and where it is.
+    moving: bool,
+    drag: Option<(i32, i32)>,
+    /// What to drag when no game is running.
+    sample: Option<Arc<Frame>>,
     hotkey: String,
     cfg_tried: Option<SystemTime>,
     unfocused_since: Option<Instant>,
@@ -249,6 +255,9 @@ fn create(
             taskbar_msg,
             ticks: 0,
             choosing: false,
+            moving: false,
+            drag: None,
+            sample: None,
             hotkey: String::new(),
             cfg_tried: None,
             unfocused_since: None,
@@ -325,23 +334,69 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 }
             }
         }
+    } else if with_ui(|u| u.moving).unwrap_or(false) {
+        // The panel being dragged into place: grabbing it anywhere moves it.
+        match msg {
+            WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
+            WM_MOVE => {
+                let mut rc = RECT::default();
+                if unsafe { GetWindowRect(hwnd, &mut rc) }.is_ok() {
+                    with_ui(|u| u.drag = Some((rc.left, rc.top)));
+                }
+            }
+            WM_KEYDOWN if wp.0 == VK_RETURN.0 as usize || wp.0 == VK_ESCAPE.0 as usize => {
+                with_ui(|u| u.end_move(wp.0 == VK_RETURN.0 as usize));
+                return LRESULT(0);
+            }
+            _ => {}
+        }
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
-/// Where the panel goes in area for a position setting.
-fn anchor(pos: &str, area: RECT, w: i32, h: i32, off_x: i32, off_y: i32, s: f64) -> (i32, i32) {
-    let ah = (area.bottom - area.top) as f64;
+/// img with a dashed gold edge, marking a panel that can be dragged.
+fn outlined(img: &counterbuild::render::Rgba) -> counterbuild::render::Rgba {
+    let mut out = img.clone();
+    let (w, h) = (img.w as usize, img.h as usize);
+    let mut dot = |x: usize, y: usize, along: usize| {
+        if (along / 6).is_multiple_of(2) {
+            let i = (y * w + x) * 4;
+            out.pix[i..i + 4].copy_from_slice(&[200, 170, 110, 255]);
+        }
+    };
+    for t in 0..2.min(w).min(h) {
+        for x in 0..w {
+            dot(x, t, x);
+            dot(x, h - 1 - t, x);
+        }
+        for y in 0..h {
+            dot(t, y, y);
+            dot(w - 1 - t, y, y);
+        }
+    }
+    out
+}
+
+/// Where the panel goes in area for the position settings.
+fn anchor(cfg: &Config, area: RECT, w: i32, h: i32, s: f64) -> (i32, i32) {
+    let (aw, ah) = (
+        (area.right - area.left) as f64,
+        (area.bottom - area.top) as f64,
+    );
     let m = (16.0 * s) as i32;
-    let (mut x, mut y) = match pos {
+    let (mut x, mut y) = match cfg.position.as_str() {
+        CUSTOM => (
+            area.left + (cfg.custom_x * aw).round() as i32,
+            area.top + (cfg.custom_y * ah).round() as i32,
+        ),
         "left" => (area.left + m, area.top + (ah * 0.24) as i32),
         "top-left" => (area.left + m, area.top + m),
         "top-right" => (area.right - w - m, area.top + (ah * 0.08) as i32),
         "bottom-left" => (area.left + m, area.bottom - h - (ah * 0.30) as i32),
         _ => (area.right - w - m, area.top + (ah * 0.24) as i32),
     };
-    x += off_x;
-    y += off_y;
+    x += cfg.offset_x;
+    y += cfg.offset_y;
     if x + w > area.right {
         x = area.right - w;
     }
@@ -413,6 +468,64 @@ impl Ui {
         self.refresh(true);
     }
 
+    /// Lets the panel be dragged: it takes clicks and the keyboard until
+    /// Enter saves where it is or Esc puts it back.
+    fn start_move(&mut self) {
+        self.moving = true;
+        self.drag = None;
+        self.set_click_through(false);
+        self.refresh(true);
+        unsafe {
+            let _ = SetForegroundWindow(self.overlay);
+        }
+    }
+
+    fn end_move(&mut self, save: bool) {
+        if !self.moving {
+            return;
+        }
+        self.moving = false;
+        if let (true, Some((x, y))) = (save, self.drag) {
+            let (_, area, ok) = game_area();
+            let area = if ok { area } else { screen_area() };
+            let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+            self.a.with_config(|c| {
+                c.position = CUSTOM.into();
+                c.custom_x = ((x - area.left) as f64 / aw as f64).clamp(0.0, 1.0);
+                c.custom_y = ((y - area.top) as f64 / ah as f64).clamp(0.0, 1.0);
+                c.offset_x = 0;
+                c.offset_y = 0;
+            });
+        }
+        self.drag = None;
+        self.sample = None;
+        self.set_click_through(true);
+        self.refresh(true);
+        if let (Some(game), _, true) = game_area() {
+            unsafe {
+                let _ = SetForegroundWindow(game);
+            }
+        }
+    }
+
+    fn set_click_through(&self, on: bool) {
+        let bits = (WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0) as isize;
+        unsafe {
+            let ex = GetWindowLongPtrW(self.overlay, GWL_EXSTYLE);
+            let ex = if on { ex | bits } else { ex & !bits };
+            SetWindowLongPtrW(self.overlay, GWL_EXSTYLE, ex);
+            let _ = SetWindowPos(
+                self.overlay,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
     /// Follows the cursor over augment cards: every tick, and every 15 ms
     /// while cards are on screen so a click isn't missed.
     fn follow_pointer(&mut self) {
@@ -463,7 +576,15 @@ impl Ui {
 
     fn refresh(&mut self, force: bool) {
         let cfg = self.a.config();
-        let f = self.frame.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut f = self.frame.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if self.moving && !f.as_ref().is_some_and(|f| f.show && f.img.is_some()) {
+            // No game: drag a stand-in that says how.
+            let a = &self.a;
+            let sample = self.sample.get_or_insert_with(|| {
+                Arc::new(a.message("Drag to place. Enter saves, Esc cancels."))
+            });
+            f = Some(sample.clone());
+        }
         let (game, area, ok) = game_area();
         let area = if ok { area } else { screen_area() };
         let want = ((area.bottom - area.top) as f64 / 1080.0 * cfg.scale).clamp(0.6, 3.0);
@@ -472,9 +593,9 @@ impl Ui {
             self.a.set_scale(want);
             self.a.wake();
         }
-        let mut visible =
-            f.as_ref().is_some_and(|f| f.show && f.img.is_some()) && !self.user_hidden;
-        if visible && cfg.hide_when_unfocused {
+        let mut visible = f.as_ref().is_some_and(|f| f.show && f.img.is_some())
+            && (!self.user_hidden || self.moving);
+        if visible && cfg.hide_when_unfocused && !self.moving {
             let fg = unsafe { GetForegroundWindow() };
             let focused =
                 game.is_some() && (Some(fg) == game || fg == self.overlay || fg == self.ctl);
@@ -498,18 +619,19 @@ impl Ui {
             }
             return;
         };
-        let img = f.img.as_ref().unwrap();
-        let (x, y) = anchor(
-            &cfg.position,
-            area,
-            img.w as i32,
-            img.h as i32,
-            cfg.offset_x,
-            cfg.offset_y,
-            self.last_scale,
-        );
+        let mut img = f.img.as_ref().unwrap();
+        let (x, y) = match self.drag.filter(|_| self.moving) {
+            Some(p) => p,
+            None => anchor(&cfg, area, img.w as i32, img.h as i32, self.last_scale),
+        };
+        let edged;
+        if self.moving {
+            self.drag = Some((x, y));
+            edged = outlined(img);
+            img = &edged;
+        }
         let same = self.cur.as_ref().is_some_and(|c| Arc::ptr_eq(c, &f));
-        if force || !same || x != self.last_x || y != self.last_y || !self.shown {
+        if force || self.moving || !same || x != self.last_x || y != self.last_y || !self.shown {
             if let Err(e) = self.push(img, x, y) {
                 self.a.log(&format!("draw: {e}"));
                 return;
@@ -676,6 +798,14 @@ impl Ui {
                 shell_open("notepad.exe", Some(&path));
             }
             CMD_FOLDER => shell_open(&self.dir.display().to_string(), None),
+            CMD_MOVE if self.moving => {
+                self.end_move(true);
+                return;
+            }
+            CMD_MOVE => {
+                self.start_move();
+                return;
+            }
             c if (CMD_AUG_BASE..CMD_EXIT).contains(&c) => {
                 let (i, j) = (
                     (c - CMD_AUG_BASE) / AUG_STRIDE,
@@ -731,9 +861,15 @@ fn shell_open(file: &str, params: Option<&str>) {
 /// Shows the tray menu and runs the chosen command. The menu runs its own
 /// message loop, so the UI is not held while it is open.
 fn show_menu() {
-    let Some((ctl, cfg, hidden, picks)) =
-        with_ui(|u| (u.ctl, u.a.config(), u.user_hidden, u.a.my_augments()))
-    else {
+    let Some((ctl, cfg, hidden, picks, moving)) = with_ui(|u| {
+        (
+            u.ctl,
+            u.a.config(),
+            u.user_hidden,
+            u.a.my_augments(),
+            u.moving,
+        )
+    }) else {
         return;
     };
     unsafe {
@@ -770,8 +906,22 @@ fn show_menu() {
                     position_label(p),
                 );
             }
+            if cfg.position == CUSTOM {
+                add(
+                    pos,
+                    MF_STRING | MF_CHECKED | MF_GRAYED,
+                    0,
+                    "Where you dragged it",
+                );
+            }
             add(menu, MF_POPUP, pos.0 as usize, "Position");
         }
+        let label = if moving {
+            "Save position\tEnter"
+        } else {
+            "Move overlay..."
+        };
+        add(menu, MF_STRING, CMD_MOVE, label);
         if let Ok(sz) = CreatePopupMenu() {
             for (i, (label, v)) in SIZES.iter().enumerate() {
                 add(
@@ -854,5 +1004,39 @@ fn show_menu() {
         let _ = PostMessageW(Some(ctl), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         with_ui(|u| u.command(cmd.0 as usize));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dragged panel goes to the same share of any game window, kept
+    /// inside it; the presets are unchanged.
+    #[test]
+    fn anchor_custom() {
+        let mut cfg = Config::default();
+        (cfg.position, cfg.custom_x, cfg.custom_y) = (CUSTOM.into(), 0.5, 0.25);
+        let area = |w, h| RECT {
+            left: 100,
+            top: 50,
+            right: 100 + w,
+            bottom: 50 + h,
+        };
+        assert_eq!(anchor(&cfg, area(1920, 1080), 300, 400, 1.0), (1060, 320));
+        assert_eq!(anchor(&cfg, area(2560, 1440), 300, 400, 1.0), (1380, 410));
+        let mut edge = cfg.clone();
+        (edge.custom_x, edge.custom_y) = (0.95, 0.9);
+        assert_eq!(anchor(&edge, area(1920, 1080), 300, 400, 1.0), (1720, 730));
+        let right = Config::default();
+        assert_eq!(anchor(&right, area(1920, 1080), 300, 400, 1.0), (1704, 309));
+    }
+
+    #[test]
+    fn outline_is_dashed() {
+        let img = counterbuild::render::Rgba::new(20, 10);
+        let o = outlined(&img);
+        let px = |x: usize, y: usize| o.pix[(y * 20 + x) * 4 + 3];
+        assert_eq!((px(0, 0), px(7, 0), px(13, 1), px(5, 5)), (255, 0, 255, 0));
     }
 }

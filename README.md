@@ -43,9 +43,10 @@ Every second it reads the official Live Client Data API that the game serves on 
 | --- | --- |
 | Show or hide | `Ctrl+Shift+B`, or left-click the tray icon |
 | Position, size, start with Windows, exit | Right-click the tray icon |
+| Put the panel anywhere | Tray menu, *Move overlay...*, then drag it. Enter saves, Esc cancels |
 | Settings file | Tray menu, *Edit settings...* |
 
-The panel is click-through and never takes focus, so it cannot get in the way of your clicks. By default it only shows while the game window is focused.
+The panel is click-through and never takes focus, so it cannot get in the way of your clicks (except while you move it). By default it only shows while the game window is focused. Outside a game, *Move overlay...* shows a small stand-in panel to drag. The spot is kept as a share of the game window, so it stays in place at another resolution.
 
 ## Reading the panel
 
@@ -66,7 +67,8 @@ The panel is click-through and never takes focus, so it cannot get in the way of
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `hotkey` | `Ctrl+Shift+B` | Show/hide key. Needs a modifier unless it is an F-key, for example `F8` |
-| `position` | `right` | `right`, `top-right`, `left`, `top-left`, `bottom-left` |
+| `position` | `right` | `right`, `top-right`, `left`, `top-left`, `bottom-left`, or `custom` for a panel dragged into place |
+| `customX`, `customY` | `0` | Where a `custom` panel's top left corner is, as a share of the game window (0 to 1) |
 | `offsetX`, `offsetY` | `0` | Pixel nudge from the chosen position |
 | `scale` | `1` | Size multiplier (the panel already scales with your game resolution) |
 | `opacity` | `0.94` | 0.3 to 1 |
